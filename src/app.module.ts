@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
@@ -13,6 +14,7 @@ import { createValidationPipe } from './http/validation.pipe.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     DatabaseModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [

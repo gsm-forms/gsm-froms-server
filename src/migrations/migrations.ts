@@ -1,4 +1,10 @@
 import { Init1796363299491 } from './1796363299491-Init.js';
+import { DataGsmTokens1796395874742 } from './1796395874742-DataGsmTokens.js';
+import { OidcStates1796397033538 } from './1796397033538-OidcStates.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
-export const migrations = [Init1796363299491];
+export const migrations = [
+  Init1796363299491,
+  DataGsmTokens1796395874742,
+  OidcStates1796397033538,
+];

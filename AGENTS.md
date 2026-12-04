@@ -35,6 +35,7 @@ When a task says how to test, follow it. When it says nothing, cover the behavio
 
 - 모든 API는 `/api/v1` 아래. 성공 응답은 `{ data, meta }`(인터셉터가 감싸므로 핸들러는 data만 반환).
 - 실패 응답은 `{ error: { code, message, details } }`. 상태 코드만으로 안 정해지는 코드는 `new ConflictException({ code: 'ALREADY_SUBMITTED', message })`처럼 담아 던진다.
+- 모든 라우트는 기본이 로그인 필수다. 로그인 없이 열 라우트에만 `@Public()`, 현재 사용자는 `@CurrentUser()`. 세션으로 로그인한 POST·PUT·PATCH·DELETE는 `X-CSRF-Token`(= `__Host-csrf` 쿠키 값)이 필요하다. 세션 쿠키가 없는 요청에는 요구하지 않는다(도용할 권한이 없음).
 - 요청 검증은 zod 스키마 + `@Body({ schema })`.
 - 시간은 UTC 저장. DB는 MySQL 8 + TypeORM, `synchronize`는 켜지 않는다.
 - 새 엔티티는 먼저 `src/config/typeorm.options.ts`(entities)에 등록한다. 엔티티를 추가·변경하면 `pnpm migration:generate src/migrations/이름`을 실행하고 생성된 클래스를 `src/migrations/migrations.ts`에 등록한다. main에 머지된 마이그레이션은 고치지 않는다.

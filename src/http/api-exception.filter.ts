@@ -34,7 +34,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
       code?: string;
       message?: string | string[];
       details?: unknown;
+      retryAfter?: string | null; // 429에서 Retry-After 헤더로 보낸다
     };
+    if (body.retryAfter) res.setHeader('Retry-After', body.retryAfter);
     res.status(status).json({
       error: {
         code: body.code ?? DEFAULT_CODES[status] ?? HttpStatus[status],
