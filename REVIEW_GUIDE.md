@@ -1,6 +1,6 @@
 # 코드 리뷰 가이드
 
-GSM Forms 서버(NestJS 모놀리식) 리뷰 규칙입니다. Gemini 리뷰 봇이 이 파일을 읽습니다. (최대 8,000자)
+GSM Forms 서버(NestJS 모놀리식) 리뷰 규칙입니다. CodeRabbit이 `.coderabbit.yaml`의 `knowledge_base.code_guidelines`로 이 파일을 읽습니다.
 
 ## 우선순위 (critical/major)
 - **권한**: 폼 수정·삭제·응답 조회는 폼 소유자(또는 권한 받은 사람)만 가능해야 합니다. 소유자 확인은 레코드를 불러온 뒤 서비스에서 합니다. 접근 가능한 경로에서 실제로 남의 폼·응답에 접근할 수 있으면 `critical`, 우회 경로는 없지만 서비스에 소유자 확인이 빠졌으면 `major`.
