@@ -11,6 +11,16 @@ pnpm start:dev   # API: http://localhost:3000/api/v1, 문서: http://localhost:3
 pnpm lint && pnpm build && pnpm test && pnpm test:e2e   # CI와 동일
 ```
 
+### DB 마이그레이션
+
+서버를 시작하면 아직 적용되지 않은 마이그레이션이 자동 적용됩니다. 엔티티를 바꿨다면 (새 엔티티는 먼저 `src/config/typeorm.options.ts`의 `entities`에 등록):
+
+```bash
+pnpm migration:generate src/migrations/이름   # 생성 후 src/migrations/migrations.ts에 추가
+pnpm migration:check                          # 빠진 변경이 없는지 확인 (CI에서도 실행)
+pnpm migration:revert                         # 마지막 마이그레이션 1개 되돌리기 (로컬 DB에서만)
+```
+
 `.env`의 `DB_PASSWORD`를 바꿔도 이미 만들어진 DB 볼륨의 비밀번호는 그대로입니다. 데이터를 지우지 않고 맞추려면 (프롬프트에는 **이전** 비밀번호 입력):
 
 ```bash

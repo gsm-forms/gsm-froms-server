@@ -1,0 +1,26 @@
+import type { DataSourceOptions } from 'typeorm';
+import { Session } from '../auth/session.entity.js';
+import { migrations } from '../migrations/migrations.js';
+import { User } from '../users/user.entity.js';
+import type { Env } from './env.schema.js';
+
+export type DbEnv = Pick<
+  Env,
+  'DB_HOST' | 'DB_PORT' | 'DB_USER' | 'DB_PASSWORD' | 'DB_NAME'
+>;
+
+// 앱과 마이그레이션 CLI가 같은 설정을 쓴다.
+// 경로 glob 대신 클래스 목록을 쓰는 이유: e2e(Vitest)는 .ts를, 빌드는 .js를 실행해서 한 glob으로 둘 다 못 찾는다.
+export const typeOrmOptions = (env: DbEnv) =>
+  ({
+    type: 'mysql',
+    host: env.DB_HOST,
+    port: env.DB_PORT,
+    username: env.DB_USER,
+    password: env.DB_PASSWORD,
+    database: env.DB_NAME,
+    timezone: 'Z', // 서버는 UTC로 저장
+    entities: [User, Session], // 새 엔티티는 여기에 추가
+    migrations,
+    synchronize: false, // 스키마 변경은 마이그레이션으로만
+  }) satisfies DataSourceOptions;

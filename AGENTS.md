@@ -37,6 +37,7 @@ When a task says how to test, follow it. When it says nothing, cover the behavio
 - 실패 응답은 `{ error: { code, message, details } }`. 상태 코드만으로 안 정해지는 코드는 `new ConflictException({ code: 'ALREADY_SUBMITTED', message })`처럼 담아 던진다.
 - 요청 검증은 zod 스키마 + `@Body({ schema })`.
 - 시간은 UTC 저장. DB는 MySQL 8 + TypeORM, `synchronize`는 켜지 않는다.
+- 새 엔티티는 먼저 `src/config/typeorm.options.ts`(entities)에 등록한다. 엔티티를 추가·변경하면 `pnpm migration:generate src/migrations/이름`을 실행하고 생성된 클래스를 `src/migrations/migrations.ts`에 등록한다. main에 머지된 마이그레이션은 고치지 않는다.
 
 ## 아키텍처: 모놀리식
 

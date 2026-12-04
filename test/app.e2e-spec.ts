@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { Session } from './../src/auth/session.entity.js';
 import { setupApp } from './../src/setup-app.js';
+import { User } from './../src/users/user.entity.js';
 
 describe('App (e2e)', () => {
   let app: INestApplication<App>;
@@ -26,7 +29,9 @@ describe('App (e2e)', () => {
   });
 
   it('없는 경로는 { error }', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/nope').expect(404);
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/nope')
+      .expect(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
@@ -45,6 +50,33 @@ describe('App (e2e)', () => {
       .expect(200);
     expect(res.body.info.title).toBe('GSM Forms API');
     expect(res.body.paths['/api/v1']).toBeDefined();
+  });
+
+  it('마이그레이션으로 만든 users·sessions 제약', async () => {
+    const dataSource = app.get(DataSource);
+    const users = dataSource.getRepository(User);
+    const sessions = dataSource.getRepository(Session);
+    const data = {
+      datagsmId: '5000000000', // int 범위(2^32)를 넘는 값
+      email: 'e2e@example.com',
+      status: 'ACTIVE' as const,
+      syncedAt: new Date(),
+    };
+    await users.delete({ datagsmId: data.datagsmId });
+    const user = await users.save(users.create(data));
+    expect((await users.findOneByOrFail({ id: user.id })).datagsmId).toBe(
+      data.datagsmId,
+    );
+    await expect(users.insert(data)).rejects.toThrow(/Duplicate entry/);
+
+    const tokenHash = 'a'.repeat(64);
+    await sessions.insert({
+      tokenHash,
+      userId: user.id,
+      expiresAt: new Date(),
+    });
+    await users.delete(user.id);
+    expect(await sessions.findOneBy({ tokenHash })).toBeNull();
   });
 
   afterEach(async () => {
