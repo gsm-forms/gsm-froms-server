@@ -5,7 +5,7 @@
 
 ```bash
 pnpm install
-pnpm start:dev   # http://localhost:3000
+pnpm start:dev   # http://localhost:3000, API 문서: http://localhost:3000/docs
 pnpm lint && pnpm build && pnpm test && pnpm test:e2e   # CI와 동일
 ```
 
