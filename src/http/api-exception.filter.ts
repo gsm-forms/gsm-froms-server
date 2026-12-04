@@ -1,0 +1,46 @@
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import type { Response } from 'express';
+
+// API 명세서의 공통 에러 코드 중 상태 코드만으로 정해지는 것. 나머지는 예외에 { code }를 담아 던진다.
+const DEFAULT_CODES: Record<number, string> = {
+  400: 'VALIDATION_FAILED',
+  401: 'UNAUTHENTICATED',
+  429: 'RATE_LIMITED',
+  502: 'UPSTREAM_ERROR',
+};
+
+@Catch()
+export class ApiExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(ApiExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const res = host.switchToHttp().getResponse<Response>();
+    if (!(exception instanceof HttpException)) {
+      this.logger.error(exception);
+      res.status(500).json({
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+      });
+      return;
+    }
+    const status = exception.getStatus();
+    const body = exception.getResponse() as {
+      code?: string;
+      message?: string | string[];
+      details?: unknown;
+    };
+    res.status(status).json({
+      error: {
+        code: body.code ?? DEFAULT_CODES[status] ?? HttpStatus[status],
+        message: [body.message ?? exception.message].flat().join('; '),
+        details: body.details,
+      },
+    });
+  }
+}

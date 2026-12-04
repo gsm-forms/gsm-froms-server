@@ -3,9 +3,9 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
-import { setupSwagger } from './../src/swagger.js';
+import { setupApp } from './../src/setup-app.js';
 
-describe('AppController (e2e)', () => {
+describe('App (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -14,15 +14,29 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    setupSwagger(app);
+    setupApp(app);
     await app.init();
   });
 
-  it('/ (GET)', () => {
+  it('성공 응답은 { data, meta }', () => {
     return request(app.getHttpServer())
-      .get('/')
+      .get('/api/v1')
       .expect(200)
-      .expect('Hello World!');
+      .expect({ data: 'Hello World!', meta: {} });
+  });
+
+  it('없는 경로는 { error }', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/nope').expect(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('깨진 JSON은 VALIDATION_FAILED', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1')
+      .set('Content-Type', 'application/json')
+      .send('{')
+      .expect(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
   });
 
   it('/docs-json (GET)', async () => {
@@ -30,7 +44,7 @@ describe('AppController (e2e)', () => {
       .get('/docs-json')
       .expect(200);
     expect(res.body.info.title).toBe('GSM Forms API');
-    expect(res.body.paths['/']).toBeDefined();
+    expect(res.body.paths['/api/v1']).toBeDefined();
   });
 
   afterEach(async () => {
