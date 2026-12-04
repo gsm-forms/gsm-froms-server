@@ -69,7 +69,11 @@ export class AuthService {
     });
     const sessionToken = cookies
       .map((cookie) => cookieValue(cookie, SESSION_COOKIE))
-      .find(Boolean)!;
+      .find(Boolean);
+    // 사용자 인증 실패가 아니라 서버 쪽 결함(패키지 동작 변경 등)이라 원인을 남기고 500으로 끝낸다
+    if (!sessionToken) {
+      throw new Error(`로그인 응답에 ${SESSION_COOKIE} 쿠키가 없습니다`);
+    }
     const frontend = this.config.get('FRONTEND_URL', { infer: true });
     return { location: new URL(url, frontend).href, sessionToken };
   }

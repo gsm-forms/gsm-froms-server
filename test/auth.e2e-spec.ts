@@ -217,7 +217,10 @@ describe('Auth (e2e)', () => {
       .set('Sec-Fetch-Site', 'cross-site')
       .expect(403);
     const done = await logout().set('X-CSRF-Token', csrf).expect(204);
-    expect(cookiesOf(done).join()).toContain('__Host-csrf=;');
+    const cleared = cookiesOf(done).find((c) => c.startsWith('__Host-csrf=;'))!;
+    expect(Date.parse(/Expires=([^;]+)/.exec(cleared)![1])).toBeLessThan(
+      Date.now(),
+    );
     const after = await logout().set('X-CSRF-Token', csrf).expect(401);
     expect(after.body.error.code).toBe('UNAUTHENTICATED');
   });
