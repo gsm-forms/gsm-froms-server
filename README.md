@@ -8,3 +8,7 @@ pnpm install
 pnpm start:dev   # http://localhost:3000
 pnpm lint && pnpm build && pnpm test && pnpm test:e2e   # CI와 동일
 ```
+
+## 구조
+
+모놀리식 — Nest 앱 하나·배포 하나·DB 하나. 기능마다 `src/<feature>/` 모듈로 나눕니다. 자세한 규칙은 [AGENTS.md](AGENTS.md#아키텍처-모놀리식).

@@ -1,0 +1,24 @@
+# Gemini 리뷰 봇 설정 — Gemini Code Assist의 .gemini/config.yaml 과 같은 필드명입니다.
+# 기존 Code Assist 설정 파일을 그대로 가져와도 됩니다 (지원하지 않는 필드는 무시).
+# 이 파일은 PR이 아니라 '베이스 브랜치' 것이 적용됩니다.
+
+# 리뷰·요약에서 제외할 파일 (글롭). 잠금 파일·이미지·빌드 산출물은 기본으로 제외됩니다.
+ignore_patterns:
+  - "docs/**"
+  - "**/*.generated.*"
+  - "migrations/**"
+
+code_review:
+  disable: false
+
+  # 이 등급 이상만 코멘트: LOW(사소) < MEDIUM(개선 제안) < HIGH(수정 권장) < CRITICAL(버그/보안)
+  comment_severity_threshold: MEDIUM
+
+  # 한 번의 리뷰에서 달 최대 인라인 코멘트 수. -1은 무제한(실제로는 안전상 50개 상한)
+  max_review_comments: 15
+
+  pull_request_opened:
+    help: false          # PR을 열 때 명령어 도움말 댓글
+    summary: true        # PR을 열 때 변경 요약 댓글
+    code_review: true    # PR을 열 때·push할 때 자동 리뷰 (false면 /review 로만 실행)
+    include_drafts: false # Draft PR도 자동 리뷰 (Code Assist 기본값은 true, 이 봇은 비용 때문에 false)
