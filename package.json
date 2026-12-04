@@ -25,6 +25,7 @@
     "typeorm": "node --env-file-if-exists=.env node_modules/typeorm/cli.js -d dist/config/data-source.js"
   },
   "dependencies": {
+    "@nestjs/authentication": "0.1.8",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
