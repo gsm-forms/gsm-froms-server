@@ -1,0 +1,115 @@
+name: Gemini Code Review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  # PR 댓글 명령: /review, /review full, /review summary, /review ask <질문>, /review help
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write # 댓글/반응 작성
+
+jobs:
+  # 1) 실행 여부 판단. /review 명령은 댓글 작성자의 '실제 쓰기 권한'을 API로 확인한다.
+  #    (author_association은 조직 멤버십을 비공개로 둔 멤버를 CONTRIBUTOR로 표시해 신뢰할 수 없음)
+  #    권한 없는 사람의 댓글은 여기서 걸러져, 진행 중인 리뷰를 취소하지도 못한다.
+  authorize:
+    if: >-
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]'
+      ) || (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/review')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.auth.outputs.ok }}
+    steps:
+      - id: auth
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.event.comment.user.login }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # 반환값: admin | write(maintain 포함) | read(triage 포함) | none, 협업자가 아니면 404
+          perm=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission 2>/dev/null || echo none)
+          if [ "$perm" = "admin" ] || [ "$perm" = "write" ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$ACTOR 은(는) 쓰기 권한이 없어 /review 명령을 무시합니다 (권한: $perm)."
+          fi
+
+  # 2) 리뷰 실행
+  review:
+    needs: authorize
+    if: needs.authorize.outputs.ok == '1'
+    # 같은 PR의 이전 '리뷰' 실행은 취소. summary/ask/help는 진행 중인 리뷰를 취소하지 않도록
+    # run_id로 별도 그룹을 쓴다. (권한 확인을 통과한 실행만 이 그룹에 들어온다)
+    concurrency:
+      group: >-
+        gemini-review-${{ github.event.pull_request.number || github.event.issue.number }}-${{
+        (github.event_name == 'issue_comment' && (
+          startsWith(github.event.comment.body, '/review ask') ||
+          startsWith(github.event.comment.body, '/review summary') ||
+          startsWith(github.event.comment.body, '/review help')))
+        && github.run_id || 'run' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 리뷰 스크립트와 REVIEW_GUIDE.md는 항상 '베이스 브랜치' 것을 쓴다.
+      # → PR에서 스크립트나 가이드를 고쳐 리뷰를 조작하거나 API 키를 빼낼 수 없음.
+      #   (issue_comment는 ref가 비어 기본 브랜치를 체크아웃)
+      # PR 코드는 실행하지 않고 API로 diff만 읽는다.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false # 스크립트는 git을 쓰지 않으므로 토큰을 디스크에 남기지 않음
+
+      # 봇을 처음 추가하는 PR에서는 베이스 브랜치에 스크립트가 아직 없으므로 건너뜀
+      - name: 스크립트 존재 확인
+        id: check
+        run: |
+          if [ -f .github/scripts/gemini_review.py ]; then echo "ok=1" >> "$GITHUB_OUTPUT";
+          else echo "::notice::베이스 브랜치에 리뷰 스크립트가 없어 건너뜁니다 (봇 추가 PR이 머지된 뒤부터 동작)."; fi
+
+      - uses: actions/setup-python@v6
+        if: steps.check.outputs.ok == '1'
+        with:
+          python-version: "3.12"
+
+      - name: 의존성 설치
+        if: steps.check.outputs.ok == '1'
+        # 메이저 버전 고정: SDK 큰 변경으로 갑자기 깨지는 것 방지
+        run: pip install --quiet "google-genai>=3.6,<4" "requests>=2.32,<3" "pydantic>=2.10,<3" "pyyaml>=6,<7"
+
+      - name: Gemini 리뷰 실행
+        if: steps.check.outputs.ok == '1'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+          REVIEW_LANGUAGE: 한국어
+          # 심각도 기준·코멘트 수·무시 패턴·요약/초안 설정은 .gemini/config.yaml 에서 바꿉니다
+          CONFIG_PATH: .gemini/config.yaml
+          REVIEW_GUIDE_PATH: REVIEW_GUIDE.md
+          EVENT_ACTION: ${{ github.event.action }}
+          MANUAL: ${{ github.event_name == 'issue_comment' && '1' || '0' }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          # 댓글 본문은 셸에 직접 넣지 않고 환경 변수로만 전달 (스크립트 인젝션 방지)
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          REVIEW_MODE: auto
+        run: python .github/scripts/gemini_review.py
