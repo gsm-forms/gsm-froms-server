@@ -17,7 +17,7 @@ const key = () => process.env.TOKEN_ENCRYPTION_KEY!;
 
 // 가짜 DataGSM
 let tokenReply: () => Response | Promise<Response>;
-let userinfoReply: () => Response;
+let userinfoReply: () => Response | Promise<Response>;
 let sentRefreshTokens: string[];
 
 const rotated = () =>
@@ -172,6 +172,17 @@ describe('Users (e2e)', () => {
     };
     await refresh().expect(200);
     expect(await storedToken()).toBe('from-login');
+  });
+
+  it('재조회 중에 다시 로그인해 저장된 프로필은 되돌리지 않는다', async () => {
+    userinfoReply = async () => {
+      await db
+        .getRepository(User)
+        .update(userId, { studentRole: 'WITHDRAWN', syncedAt: new Date() });
+      return userinfo(); // 탈퇴 전에 읽힌 응답
+    };
+    const res = await refresh().expect(200);
+    expect(res.body.data.ineligibleReason).toBe('WITHDRAWN');
   });
 
   it.each<[string, () => Response, () => Response, number, string]>([

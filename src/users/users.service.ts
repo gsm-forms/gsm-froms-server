@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThan, Repository } from 'typeorm';
 import { z } from 'zod';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DATAGSM_ISSUER, dataGsmUserSchema } from '../auth/datagsm.js';
@@ -60,6 +60,7 @@ export class UsersService {
 
   private async sync({ id, datagsmId }: User): Promise<User> {
     const accessToken = await this.rotateToken(id);
+    const fetchedAt = new Date();
     const claims = await this.call(USERINFO_URL, {
       headers: { authorization: `Bearer ${accessToken}` },
     });
@@ -68,7 +69,11 @@ export class UsersService {
       this.logger.warn(`DataGSM userinfo 실패: ${claims.status}`);
       throw upstreamError();
     }
-    await this.users.update(id, { ...parsed.data, syncedAt: new Date() });
+    // 그 사이 다시 로그인해 저장된 프로필(탈퇴 등)은 이전에 읽은 값으로 되돌리지 않는다
+    await this.users.update(
+      { id, syncedAt: LessThan(fetchedAt) },
+      { ...parsed.data, syncedAt: new Date() },
+    );
     return this.users.findOneByOrFail({ id });
   }
 
