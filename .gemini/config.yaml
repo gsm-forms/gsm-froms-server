@@ -7,6 +7,8 @@ ignore_patterns:
   - "docs/**"
   - "**/*.generated.*"
   - "migrations/**"
+  - ".agents/**"
+  - ".claude/**"
 
 code_review:
   disable: false
