@@ -39,4 +39,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm test
+      - run: pnpm typeorm migration:run
+      - run: pnpm typeorm migration:revert # 마지막 마이그레이션의 down() 확인
+      - run: pnpm typeorm migration:run
+      - run: pnpm typeorm migration:generate --check src/migrations/Check # 엔티티와 마이그레이션이 어긋나면 실패
       - run: pnpm test:e2e

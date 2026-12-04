@@ -18,7 +18,11 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
+    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "migration:generate": "pnpm build && pnpm typeorm migration:generate",
+    "migration:check": "pnpm build && pnpm typeorm migration:generate --check src/migrations/Check",
+    "migration:revert": "pnpm build && pnpm typeorm migration:revert",
+    "typeorm": "node --env-file-if-exists=.env node_modules/typeorm/cli.js -d dist/config/data-source.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
