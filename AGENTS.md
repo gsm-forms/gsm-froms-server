@@ -31,6 +31,13 @@ In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by de
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
+## API 공통 규칙 (Notion API 명세서)
+
+- 모든 API는 `/api/v1` 아래. 성공 응답은 `{ data, meta }`(인터셉터가 감싸므로 핸들러는 data만 반환).
+- 실패 응답은 `{ error: { code, message, details } }`. 상태 코드만으로 안 정해지는 코드는 `new ConflictException({ code: 'ALREADY_SUBMITTED', message })`처럼 담아 던진다.
+- 요청 검증은 zod 스키마 + `@Body({ schema })`.
+- 시간은 UTC 저장. DB는 MySQL 8 + TypeORM, `synchronize`는 켜지 않는다.
+
 ## 아키텍처: 모놀리식
 
 - 서버는 Nest 앱 하나, 배포 단위 하나, DB 하나다. 마이크로서비스·`@nestjs/microservices`·모노레포 라이브러리(`nest g library`)는 쓰지 않는다.
