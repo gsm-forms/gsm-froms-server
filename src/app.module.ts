@@ -9,12 +9,14 @@ import { envSchema } from './config/env.schema.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
 import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
 import { createValidationPipe } from './http/validation.pipe.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     DatabaseModule,
     AuthModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [
