@@ -13,7 +13,7 @@ pnpm lint && pnpm build && pnpm test && pnpm test:e2e   # CI와 동일
 
 ### DB 마이그레이션
 
-서버를 시작하면 아직 적용되지 않은 마이그레이션이 자동 적용됩니다. 엔티티를 바꿨다면:
+서버를 시작하면 아직 적용되지 않은 마이그레이션이 자동 적용됩니다. 엔티티를 바꿨다면 (새 엔티티는 먼저 `src/config/typeorm.options.ts`의 `entities`에 등록):
 
 ```bash
 pnpm migration:generate src/migrations/이름   # 생성 후 src/migrations/migrations.ts에 추가
