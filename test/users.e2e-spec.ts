@@ -1,9 +1,12 @@
 import { INestApplication } from '@nestjs/common';
+import { Locks } from '@nestjs/locks';
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { DataSource } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { DataGsmToken } from './../src/auth/datagsm-token.entity.js';
@@ -189,6 +192,42 @@ describe('Users (e2e)', () => {
     };
     await refresh().expect(200);
     expect(await storedToken()).toBe('from-login');
+  });
+
+  it('갱신 중에 다시 로그인하면 invalid_grant여도 새 토큰으로 다시 갱신한다', async () => {
+    tokenReply = async () => {
+      tokenReply = rotated;
+      await db
+        .getRepository(DataGsmToken)
+        .update(
+          { userId },
+          { refreshTokenEncrypted: encrypt('from-login', key()) },
+        );
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    };
+    await refresh().expect(200);
+    expect(sentRefreshTokens).toEqual(['refresh-1', 'from-login']);
+    expect(await storedToken()).toBe('refresh-2');
+  });
+
+  it('다른 인스턴스가 갱신 중이면 끝날 때까지 기다린다', async () => {
+    const lock = await app.get(Locks).acquire(`datagsm-refresh:${userId}`);
+    const pending = refresh().then((res) => res);
+    await setTimeout(300);
+    expect(sentRefreshTokens).toEqual([]);
+    await lock!.release();
+    expect((await pending).status).toBe(200);
+    expect(sentRefreshTokens).toEqual(['refresh-1']);
+  });
+
+  it('새 토큰 저장이 한 번 실패해도 다시 시도한다', async () => {
+    vi.spyOn(
+      app.get<Repository<DataGsmToken>>(getRepositoryToken(DataGsmToken)),
+      'update',
+    ).mockRejectedValueOnce(new Error('connection lost'));
+    await refresh().expect(200);
+    expect(await storedToken()).toBe('refresh-2');
+    vi.restoreAllMocks();
   });
 
   it('재조회 중에 다시 로그인해 저장된 프로필은 되돌리지 않는다', async () => {

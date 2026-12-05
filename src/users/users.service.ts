@@ -6,8 +6,10 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { LockNotAcquiredError, Locks } from '@nestjs/locks';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import { setTimeout } from 'node:timers/promises';
 import { LessThan, Repository } from 'typeorm';
 import { z } from 'zod';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
@@ -38,7 +40,6 @@ const upstreamError = () =>
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
   // DataGSM은 이미 쓴 refresh token이 다시 오면 저장된 토큰까지 지우므로 사용자별로 한 번에 하나만 갱신한다
-  // shortcut: 프로세스 안에서만 직렬화한다, 서버를 여러 대로 늘리면 DB 잠금이나 @nestjs/locks로 바꾼다
   private readonly refreshing = new Map<number, Promise<User>>();
 
   constructor(
@@ -46,16 +47,33 @@ export class UsersService {
     @InjectRepository(DataGsmToken)
     private readonly tokens: Repository<DataGsmToken>,
     private readonly config: ConfigService<Env, true>,
+    private readonly locks: Locks,
   ) {}
 
   /** DataGSM 프로필을 다시 읽어 저장한다. 같은 사용자의 동시 요청은 결과를 함께 쓴다 */
   refresh(user: User): Promise<User> {
     let running = this.refreshing.get(user.id);
     if (!running) {
-      running = this.sync(user).finally(() => this.refreshing.delete(user.id));
+      running = this.syncExclusively(user).finally(() =>
+        this.refreshing.delete(user.id),
+      );
       this.refreshing.set(user.id, running);
     }
     return running;
+  }
+
+  /** 다른 인스턴스와도 겹치지 않게 DB 잠금을 잡고 갱신한다 */
+  private async syncExclusively(user: User): Promise<User> {
+    try {
+      return await this.locks.withLock(
+        `datagsm-refresh:${user.id}`,
+        () => this.sync(user),
+        { wait: '15s' },
+      );
+    } catch (error) {
+      if (error instanceof LockNotAcquiredError) throw upstreamError();
+      throw error;
+    }
   }
 
   private async sync({ id, datagsmId }: User): Promise<User> {
@@ -104,7 +122,9 @@ export class UsersService {
       }),
     });
     if (response.status === 400 && response.body?.error === 'invalid_grant') {
-      await this.tokens.delete(unchanged);
+      const { affected } = await this.tokens.delete(unchanged);
+      // 지운 게 없으면 그 사이 다시 로그인해 토큰이 바뀐 것이라 새 토큰으로 다시 갱신한다
+      if (!affected) return this.rotateToken(userId);
       throw reauthRequired();
     }
     const parsed = tokenSchema.safeParse(response.body);
@@ -113,10 +133,24 @@ export class UsersService {
       throw upstreamError();
     }
     // 이전 토큰은 이미 폐기됐으니 userinfo를 부르기 전에 저장한다
-    await this.tokens.update(unchanged, {
-      refreshTokenEncrypted: encrypt(parsed.data.refresh_token, key),
-    });
+    await this.saveToken(unchanged, encrypt(parsed.data.refresh_token, key));
     return parsed.data.access_token;
+  }
+
+  // 저장하지 못하면 새 토큰을 잃어 다시 로그인해야 하므로, 일시적인 DB 오류는 다시 시도한다
+  private async saveToken(
+    where: { userId: number; refreshTokenEncrypted: string },
+    refreshTokenEncrypted: string,
+  ) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.tokens.update(where, { refreshTokenEncrypted });
+        return;
+      } catch (error) {
+        if (attempt === 3) throw error;
+        await setTimeout(200 * attempt);
+      }
+    }
   }
 
   private async call(url: string, init: RequestInit) {
