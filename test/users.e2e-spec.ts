@@ -11,6 +11,7 @@ import { Session } from './../src/auth/session.entity.js';
 import { decrypt, encrypt } from './../src/auth/token-cipher.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
+import { UsersService } from './../src/users/users.service.js';
 
 const DATAGSM_ID = 987654322;
 const key = () => process.env.TOKEN_ENCRYPTION_KEY!;
@@ -136,6 +137,21 @@ describe('Users (e2e)', () => {
   });
 
   it('재조회는 프로필과 refresh token을 갱신하고, 동시 요청은 한 번만 갱신한다', async () => {
+    // 먼저 온 갱신이 끝난 뒤에 도착한 요청은 따로 갱신하므로, 셋 다 들어올 때까지 DataGSM 응답을 붙잡는다
+    const service = app.get(UsersService);
+    const original = service.refresh.bind(service);
+    let arrived = 0;
+    let open: () => void;
+    const allArrived = new Promise<void>((resolve) => (open = resolve));
+    vi.spyOn(service, 'refresh').mockImplementation((user) => {
+      const running = original(user);
+      if (++arrived === 3) open();
+      return running;
+    });
+    tokenReply = async () => {
+      await allArrived;
+      return rotated();
+    };
     const results = await Promise.all([refresh(), refresh(), refresh()]);
     for (const res of results) {
       expect(res.status).toBe(200);
@@ -143,6 +159,7 @@ describe('Users (e2e)', () => {
     }
     expect(sentRefreshTokens).toEqual(['refresh-1']);
     expect(await storedToken()).toBe('refresh-2');
+    vi.restoreAllMocks();
     await refresh().expect(200);
     expect(sentRefreshTokens).toEqual(['refresh-1', 'refresh-2']);
   });
