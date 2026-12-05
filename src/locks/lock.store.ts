@@ -43,8 +43,11 @@ export class TypeOrmLockStore implements LockStore {
       { keyHash, ttl },
     );
     if (!taken) return { acquired: false };
-    const row = await this.locks.findOneByOrFail({ keyHash });
-    return { acquired: true, fencingToken: Number(row.fencingToken) };
+    // 그 사이 만료돼 남이 가져갔으면 남의 fencing token을 돌려주지 않는다
+    const row = await this.locks.findOneBy({ keyHash, owner });
+    return row
+      ? { acquired: true, fencingToken: Number(row.fencingToken) }
+      : { acquired: false };
   }
 
   renew(key: string, owner: string, ttl: number) {

@@ -67,7 +67,7 @@ export class UsersService {
     try {
       return await this.locks.withLock(
         `datagsm-refresh:${user.id}`,
-        () => this.sync(user),
+        (lock) => this.sync(user, lock.signal),
         { wait: '15s' },
       );
     } catch (error) {
@@ -76,8 +76,11 @@ export class UsersService {
     }
   }
 
-  private async sync({ id, datagsmId }: User): Promise<User> {
-    const accessToken = await this.rotateToken(id);
+  private async sync(
+    { id, datagsmId }: User,
+    signal: AbortSignal,
+  ): Promise<User> {
+    const accessToken = await this.rotateToken(id, signal);
     const fetchedAt = new Date();
     const claims = await this.call(USERINFO_URL, {
       headers: { authorization: `Bearer ${accessToken}` },
@@ -96,7 +99,10 @@ export class UsersService {
   }
 
   /** refresh token을 새것으로 바꿔 저장하고 access token을 돌려준다 */
-  private async rotateToken(userId: number): Promise<string> {
+  private async rotateToken(
+    userId: number,
+    signal: AbortSignal,
+  ): Promise<string> {
     const row = await this.tokens.findOneBy({ userId });
     if (!row) throw reauthRequired();
     const key = this.config.get('TOKEN_ENCRYPTION_KEY', { infer: true });
@@ -111,6 +117,8 @@ export class UsersService {
     ]
       .map(encodeURIComponent)
       .join(':');
+    // 잠금을 잃었으면 다른 요청이 이미 쓴 토큰일 수 있어 보내지 않는다
+    if (signal.aborted) throw upstreamError();
     const response = await this.call(TOKEN_URL, {
       method: 'POST',
       headers: {
@@ -124,7 +132,7 @@ export class UsersService {
     if (response.status === 400 && response.body?.error === 'invalid_grant') {
       const { affected } = await this.tokens.delete(unchanged);
       // 지운 게 없으면 그 사이 다시 로그인해 토큰이 바뀐 것이라 새 토큰으로 다시 갱신한다
-      if (!affected) return this.rotateToken(userId);
+      if (!affected) return this.rotateToken(userId, signal);
       throw reauthRequired();
     }
     const parsed = tokenSchema.safeParse(response.body);

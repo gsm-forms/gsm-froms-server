@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { Locks } from '@nestjs/locks';
+import { type Lock, Locks } from '@nestjs/locks';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
@@ -218,6 +218,15 @@ describe('Users (e2e)', () => {
     await lock!.release();
     expect((await pending).status).toBe(200);
     expect(sentRefreshTokens).toEqual(['refresh-1']);
+  });
+
+  it('잠금을 잃은 갱신은 refresh token을 보내지 않는다', async () => {
+    vi.spyOn(app.get(Locks), 'withLock').mockImplementationOnce((_, run) =>
+      Promise.resolve(run({ signal: AbortSignal.abort() } as Lock)),
+    );
+    await refresh().expect(502);
+    expect(sentRefreshTokens).toEqual([]);
+    expect(await storedToken()).toBe('refresh-1');
   });
 
   it('새 토큰 저장이 한 번 실패해도 다시 시도한다', async () => {
