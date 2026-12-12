@@ -1,0 +1,130 @@
+import type { DataSource, EntityManager } from 'typeorm';
+import type { User } from '../users/user.entity.js';
+import type { FormAccess } from '../forms/form-access.service.js';
+import { Question } from './question.entity.js';
+import { QuestionsService, compact } from './questions.service.js';
+
+const user = { id: 1 } as User;
+const q = (id: number, sectionId: number, position: number) =>
+  ({ id, sectionId, position }) as Question;
+
+function setup(
+  form: { status: string; revision: number } | null,
+  all: Question[] = [],
+) {
+  const findOne = vi.fn().mockResolvedValue(form && { id: 7, ...form });
+  const save = vi.fn();
+  const update = vi.fn();
+  const tx = {
+    findOne,
+    findBy: vi.fn((entity: unknown) =>
+      Promise.resolve(entity === Question ? all : [{ id: 10 }, { id: 11 }]),
+    ),
+    save,
+    update,
+  } as unknown as EntityManager;
+  const access = { require: vi.fn().mockResolvedValue('OWNER') };
+  const service = new QuestionsService(
+    {
+      transaction: (fn: (t: EntityManager) => unknown) => fn(tx),
+    } as unknown as DataSource,
+    access as unknown as FormAccess,
+  );
+  return { findOne, save, update, access, service };
+}
+
+const codeOf = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e) {
+    const r = (e as { getResponse(): { code?: string } }).getResponse();
+    return r.code ?? 'NO_CODE';
+  }
+  return null;
+};
+
+describe('QuestionsService.edit rules', () => {
+  const items = [{ questionId: 1, sectionId: 10, order: 0 }];
+
+  it('asks for If-Match (428) only after the role check', async () => {
+    const { service, access, findOne } = setup({
+      status: 'DRAFT',
+      revision: 3,
+    });
+    expect(
+      await codeOf(service.reorderQuestions(user, 7, null, { items })),
+    ).toBe('PRECONDITION_REQUIRED');
+    expect(access.require).toHaveBeenCalledWith(7, user, 'OWNER', 'EDITOR');
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('409 PUBLISHED_IMMUTABLE when the form is not a draft', async () => {
+    const { service } = setup({ status: 'PUBLISHED', revision: 3 });
+    expect(await codeOf(service.reorderQuestions(user, 7, 3, { items }))).toBe(
+      'PUBLISHED_IMMUTABLE',
+    );
+  });
+
+  it('409 REVISION_CONFLICT on a stale If-Match even if the ids match', async () => {
+    const { service, save } = setup({ status: 'DRAFT', revision: 4 }, [
+      q(1, 10, 0),
+    ]);
+    expect(await codeOf(service.reorderQuestions(user, 7, 3, { items }))).toBe(
+      'REVISION_CONFLICT',
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('QuestionsService.reorderQuestions', () => {
+  it('moves questions across sections and renumbers each section', async () => {
+    const all = [q(1, 10, 0), q(2, 10, 1), q(3, 11, 0)];
+    const { service, update } = setup({ status: 'DRAFT', revision: 3 }, all);
+    const out = await service.reorderQuestions(user, 7, 3, {
+      items: [
+        { questionId: 1, sectionId: 11, order: 1 },
+        { questionId: 2, sectionId: 10, order: 0 },
+        { questionId: 3, sectionId: 11, order: 0 },
+      ],
+    });
+    expect(out.revision).toBe(4);
+    expect(
+      all.map(({ id, sectionId, position }) => [id, sectionId, position]),
+    ).toEqual([
+      [1, 11, 1],
+      [2, 10, 0],
+      [3, 11, 0],
+    ]);
+    expect(update).toHaveBeenCalled();
+  });
+
+  it('409 when the list misses, repeats or invents a question', async () => {
+    const all = [q(1, 10, 0), q(2, 10, 1)];
+    for (const ids of [[1], [1, 1], [1, 9]]) {
+      const { service } = setup({ status: 'DRAFT', revision: 3 }, all);
+      const items = ids.map((questionId, order) => ({
+        questionId,
+        sectionId: 10,
+        order,
+      }));
+      expect(
+        await codeOf(service.reorderQuestions(user, 7, 3, { items })),
+      ).toBe('REVISION_CONFLICT');
+    }
+  });
+
+  it('404 for a section of another form', async () => {
+    const { service } = setup({ status: 'DRAFT', revision: 3 }, [q(1, 10, 0)]);
+    const items = [{ questionId: 1, sectionId: 99, order: 0 }];
+    expect(await codeOf(service.reorderQuestions(user, 7, 3, { items }))).toBe(
+      'NO_CODE', // NotFoundException은 상태 코드로 NOT_FOUND가 된다
+    );
+  });
+});
+
+describe('compact', () => {
+  it('closes the gap left by a delete', () => {
+    const out = compact([{ position: 0 }, { position: 2 }, { position: 5 }]);
+    expect(out.map((s) => s.position)).toEqual([0, 1, 2]);
+  });
+});
