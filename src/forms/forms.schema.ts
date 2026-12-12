@@ -1,0 +1,31 @@
+import { z } from 'zod';
+import { pageQuery } from '../http/page.js';
+import { FORM_STATUSES } from './form.entity.js';
+
+const title = z.string().trim().min(1).max(120);
+const description = z.string().max(5000);
+
+export const formIdSchema = z.coerce.number().int().min(1).max(4294967295);
+
+// 아직 지원하지 않는 키(templateId·coverFileId)를 조용히 버리지 않도록 모르는 키는 400
+export const createFormSchema = z.strictObject({
+  title,
+  description: description.optional(),
+});
+export type CreateForm = z.infer<typeof createFormSchema>;
+
+export const updateFormSchema = z
+  .strictObject({
+    title: title.optional(),
+    description: description.nullish(),
+  })
+  .refine((v) => Object.keys(v).length > 0, '수정할 값이 없습니다');
+export type UpdateForm = z.infer<typeof updateFormSchema>;
+
+export const listFormsSchema = z.object({
+  scope: z.enum(['owned', 'shared', 'all']).default('all'),
+  status: z.enum(FORM_STATUSES).optional(),
+  keyword: z.string().trim().min(1).max(100).optional(),
+  ...pageQuery,
+});
+export type ListForms = z.infer<typeof listFormsSchema>;

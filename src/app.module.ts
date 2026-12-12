@@ -6,6 +6,7 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
+import { FormsModule } from './forms/forms.module.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
 import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
 import { createValidationPipe } from './http/validation.pipe.js';
@@ -19,6 +20,7 @@ import { UsersModule } from './users/users.module.js';
     DatabaseLocksModule,
     AuthModule,
     UsersModule,
+    FormsModule,
   ],
   controllers: [AppController],
   providers: [

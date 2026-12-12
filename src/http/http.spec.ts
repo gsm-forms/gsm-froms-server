@@ -5,6 +5,9 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ApiExceptionFilter } from './api-exception.filter.js';
+import { lastValueFrom, of } from 'rxjs';
+import { ApiResponseInterceptor } from './api-response.interceptor.js';
+import { Page } from './page.js';
 import { createValidationPipe } from './validation.pipe.js';
 
 function respond(exception: unknown) {
@@ -55,5 +58,23 @@ describe('API 에러 형식', () => {
     const { status, body } = respond(new Error('db password is wrong'));
     expect(status).toBe(500);
     expect(JSON.stringify(body)).not.toContain('password');
+  });
+});
+
+describe('성공 응답 형식', () => {
+  const wrap = (value: unknown) =>
+    lastValueFrom(
+      new ApiResponseInterceptor().intercept({} as never, {
+        handle: () => of(value),
+      }),
+    );
+
+  it('값은 { data, meta: {} }', async () => {
+    expect(await wrap('ok')).toEqual({ data: 'ok', meta: {} });
+  });
+
+  it('Page는 items를 data로, 페이지 정보를 meta로', async () => {
+    const meta = { page: 2, size: 1, totalCount: 3 };
+    expect(await wrap(new Page(['a'], meta))).toEqual({ data: ['a'], meta });
   });
 });
