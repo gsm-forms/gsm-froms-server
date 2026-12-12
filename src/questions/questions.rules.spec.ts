@@ -58,6 +58,13 @@ describe('checkQuestion', () => {
     expect(v('NUMBER', { min: 5, max: 1 })).toBe('VALIDATION_FAILED');
     expect(v('SCALE', { min: 1, max: 5 })).toBeNull();
     expect(v('SHORT_TEXT', { regex: '^[a-z' })).toBe('INVALID_REGEX');
+    const multi = (validation: Record<string, unknown>) =>
+      codeOf(() =>
+        checkQuestion(q('MULTI_CHOICE', { options: two, validation })),
+      );
+    expect(multi({ minSelect: 2 })).toBeNull();
+    expect(multi({ minSelect: 3 })).toBe('VALIDATION_FAILED');
+    expect(multi({ maxSelect: 3 })).toBe('VALIDATION_FAILED');
     expect(v('SHORT_TEXT', { regex: '^\\d{4}$' })).toBeNull();
   });
 });

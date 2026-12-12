@@ -30,7 +30,7 @@ function setup(
     } as unknown as DataSource,
     access as unknown as FormAccess,
   );
-  return { findOne, save, update, access, service };
+  return { findOne, save, update, access, service, tx };
 }
 
 const codeOf = async (p: Promise<unknown>) => {
@@ -119,6 +119,28 @@ describe('QuestionsService.reorderQuestions', () => {
     expect(await codeOf(service.reorderQuestions(user, 7, 3, { items }))).toBe(
       'NO_CODE', // NotFoundException은 상태 코드로 NOT_FOUND가 된다
     );
+  });
+});
+
+describe('QuestionsService.updateSection', () => {
+  it('saves a moved section once, at the requested position', async () => {
+    const row = (id: number, position: number) => ({
+      id,
+      position,
+      title: 't',
+    });
+    const stored = [row(1, 0), row(2, 1), row(3, 2)];
+    // findOneBy와 find는 같은 행을 서로 다른 객체로 돌려준다
+    const { service, save, tx } = setup({ status: 'DRAFT', revision: 3 });
+    tx.findOneBy = vi.fn().mockResolvedValue({ ...stored[2] });
+    tx.find = vi.fn().mockResolvedValue(stored.map((s) => ({ ...s })));
+    await service.updateSection(user, 7, 3, 3, { order: 0 });
+    const saved = save.mock.calls[0][1] as { id: number; position: number }[];
+    expect(saved.map((s) => [s.id, s.position])).toEqual([
+      [3, 0],
+      [1, 1],
+      [2, 2],
+    ]);
   });
 });
 

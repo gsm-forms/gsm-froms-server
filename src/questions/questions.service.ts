@@ -91,7 +91,14 @@ export class QuestionsService {
       const list =
         dto.order === undefined
           ? [section]
-          : place(await this.sections(tx, formId), section, dto.order);
+          : place(
+              // 같은 행이 다른 객체로 한 번 더 들어가지 않게 id로 뺀다
+              (await this.sections(tx, formId)).filter(
+                (s) => s.id !== sectionId,
+              ),
+              section,
+              dto.order,
+            );
       await tx.save(FormSection, list);
       return toSection(section);
     });

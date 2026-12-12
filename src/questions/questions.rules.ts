@@ -112,11 +112,11 @@ export function checkQuestion(q: {
       throw bad('INVALID_REGEX', '정규식이 올바르지 않습니다');
     }
   }
-  if (
-    typeof v.maxSelect === 'number' &&
-    v.maxSelect > (q.options?.length ?? 0)
-  ) {
-    throw bad('VALIDATION_FAILED', 'maxSelect가 선택지 수보다 큽니다');
+  const count = q.options?.length ?? 0;
+  for (const key of ['minSelect', 'maxSelect']) {
+    if (typeof v[key] === 'number' && v[key] > count) {
+      throw bad('VALIDATION_FAILED', `${key}가 선택지 수보다 큽니다`);
+    }
   }
   const lo = v.minLength ?? v.min ?? v.minSelect;
   const hi = v.maxLength ?? v.max ?? v.maxSelect;
