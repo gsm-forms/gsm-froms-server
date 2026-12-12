@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { FormSection } from '../questions/form-section.entity.js';
+import { Question } from '../questions/question.entity.js';
 import { Page } from '../http/page.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
@@ -20,6 +22,10 @@ export class FormsService {
     @InjectRepository(Form) private readonly forms: Repository<Form>,
     @InjectRepository(FormMember)
     private readonly members: Repository<FormMember>,
+    @InjectRepository(FormSection)
+    private readonly sections: Repository<FormSection>,
+    @InjectRepository(Question)
+    private readonly questions: Repository<Question>,
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
   ) {}
@@ -116,6 +122,21 @@ export class FormsService {
   private async load(formId: number, role: FormRole) {
     const form = await this.forms.findOneBy({ id: formId });
     if (!form) throw formNotFound();
-    return { form, view: toDetail(form, role) };
+    const [sections, questions] = await Promise.all([
+      this.sections.find({
+        where: { formId },
+        order: { position: 'ASC', id: 'ASC' },
+      }),
+      // 섹션 순서 → 섹션 안 순서로 정렬해서 내려준다
+      this.questions
+        .createQueryBuilder('q')
+        .innerJoin('q.section', 's')
+        .where('q.formId = :formId', { formId })
+        .orderBy('s.position', 'ASC')
+        .addOrderBy('q.position', 'ASC')
+        .addOrderBy('q.id', 'ASC')
+        .getMany(),
+    ]);
+    return { form, view: toDetail(form, role, sections, questions) };
   }
 }
