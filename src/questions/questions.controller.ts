@@ -74,11 +74,17 @@ export class QuestionsController {
     @CurrentUser() user: User,
     @Param('formId', { schema: formIdSchema }) formId: number,
     @Param('sectionId', { schema: sectionIdSchema }) sectionId: number,
+    @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.reply(
       res,
-      this.questions.deleteSection(user, formId, sectionId),
+      this.questions.deleteSection(
+        user,
+        formId,
+        sectionId,
+        parseIfMatch(ifMatch),
+      ),
     );
   }
 
@@ -140,11 +146,17 @@ export class QuestionsController {
     @CurrentUser() user: User,
     @Param('formId', { schema: formIdSchema }) formId: number,
     @Param('questionId', { schema: questionIdSchema }) questionId: number,
+    @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.reply(
       res,
-      this.questions.deleteQuestion(user, formId, questionId),
+      this.questions.deleteQuestion(
+        user,
+        formId,
+        questionId,
+        parseIfMatch(ifMatch),
+      ),
     );
   }
 

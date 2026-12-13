@@ -104,8 +104,13 @@ export class QuestionsService {
     });
   }
 
-  deleteSection(user: User, formId: number, sectionId: number) {
-    return this.edit(user, formId, undefined, async (tx) => {
+  deleteSection(
+    user: User,
+    formId: number,
+    sectionId: number,
+    ifMatch: number | null,
+  ) {
+    return this.edit(user, formId, ifMatch, async (tx) => {
       // shortcut: 분기 규칙 테이블이 아직 없어 REFERENCED_BY_LOGIC(409)을 확인하지 못함, #12에서 함께 막는다
       // 섹션을 지우면 그 안의 질문도 FK cascade로 함께 지워진다
       const { affected } = await tx.delete(FormSection, {
@@ -168,8 +173,13 @@ export class QuestionsService {
     });
   }
 
-  deleteQuestion(user: User, formId: number, questionId: number) {
-    return this.edit(user, formId, undefined, async (tx) => {
+  deleteQuestion(
+    user: User,
+    formId: number,
+    questionId: number,
+    ifMatch: number | null,
+  ) {
+    return this.edit(user, formId, ifMatch, async (tx) => {
       // shortcut: 분기 규칙 테이블이 아직 없어 REFERENCED_BY_LOGIC(409)을 확인하지 못함, #12에서 함께 막는다
       const q = await tx.findOneBy(Question, { id: questionId, formId });
       if (!q) throw questionNotFound();

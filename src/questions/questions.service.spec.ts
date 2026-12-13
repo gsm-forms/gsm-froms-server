@@ -144,6 +144,24 @@ describe('QuestionsService.updateSection', () => {
   });
 });
 
+describe('QuestionsService deletes', () => {
+  it('require a fresh If-Match for both section and question', async () => {
+    const { service } = setup({ status: 'DRAFT', revision: 4 });
+    expect(await codeOf(service.deleteSection(user, 7, 1, null))).toBe(
+      'PRECONDITION_REQUIRED',
+    );
+    expect(await codeOf(service.deleteSection(user, 7, 1, 3))).toBe(
+      'REVISION_CONFLICT',
+    );
+    expect(await codeOf(service.deleteQuestion(user, 7, 1, null))).toBe(
+      'PRECONDITION_REQUIRED',
+    );
+    expect(await codeOf(service.deleteQuestion(user, 7, 1, 3))).toBe(
+      'REVISION_CONFLICT',
+    );
+  });
+});
+
 describe('compact', () => {
   it('closes the gap left by a delete', () => {
     const out = compact([{ position: 0 }, { position: 2 }, { position: 5 }]);
