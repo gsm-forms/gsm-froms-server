@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { FormSection } from '../questions/form-section.entity.js';
+import { Question } from '../questions/question.entity.js';
 import { Page } from '../http/page.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
@@ -113,9 +115,25 @@ export class FormsService {
     await this.forms.delete({ id: formId });
   }
 
-  private async load(formId: number, role: FormRole) {
-    const form = await this.forms.findOneBy({ id: formId });
-    if (!form) throw formNotFound();
-    return { form, view: toDetail(form, role) };
+  /** 폼과 섹션·질문을 한 트랜잭션(REPEATABLE READ 스냅샷)에서 읽어 본문과 ETag가 같은 시점이 되게 한다 */
+  private load(formId: number, role: FormRole) {
+    return this.dataSource.transaction(async (tx) => {
+      const form = await tx.findOneBy(Form, { id: formId });
+      if (!form) throw formNotFound();
+      const sections = await tx.find(FormSection, {
+        where: { formId },
+        order: { position: 'ASC', id: 'ASC' },
+      });
+      // 섹션 순서 → 섹션 안 순서로 정렬해서 내려준다
+      const questions = await tx
+        .createQueryBuilder(Question, 'q')
+        .innerJoin('q.section', 's')
+        .where('q.formId = :formId', { formId })
+        .orderBy('s.position', 'ASC')
+        .addOrderBy('q.position', 'ASC')
+        .addOrderBy('q.id', 'ASC')
+        .getMany();
+      return { form, view: toDetail(form, role, sections, questions) };
+    });
   }
 }

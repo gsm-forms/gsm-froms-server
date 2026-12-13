@@ -4,6 +4,8 @@ import { OidcState } from '../auth/oidc-state.entity.js';
 import { Session } from '../auth/session.entity.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
+import { FormSection } from '../questions/form-section.entity.js';
+import { Question } from '../questions/question.entity.js';
 import { LockRow } from '../locks/lock.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
@@ -33,6 +35,8 @@ export const typeOrmOptions = (env: DbEnv) =>
       LockRow,
       Form,
       FormMember,
+      FormSection,
+      Question,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만
