@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { LogicRule } from '../logic/logic-rule.entity.js';
 import { FormSection } from '../questions/form-section.entity.js';
 import { Question } from '../questions/question.entity.js';
 import { Page } from '../http/page.js';
@@ -133,7 +134,11 @@ export class FormsService {
         .addOrderBy('q.position', 'ASC')
         .addOrderBy('q.id', 'ASC')
         .getMany();
-      return { form, view: toDetail(form, role, sections, questions) };
+      const rules = await tx.find(LogicRule, {
+        where: { formId },
+        order: { position: 'ASC' },
+      });
+      return { form, view: toDetail(form, role, sections, questions, rules) };
     });
   }
 }

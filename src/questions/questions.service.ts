@@ -9,6 +9,7 @@ import {
 import { DataSource, type EntityManager } from 'typeorm';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
+import { assertNotReferenced, recheckLogic } from '../logic/logic.rules.js';
 import type { User } from '../users/user.entity.js';
 import { FormSection } from './form-section.entity.js';
 import { Question } from './question.entity.js';
@@ -100,6 +101,7 @@ export class QuestionsService {
               dto.order,
             );
       await tx.save(FormSection, list);
+      if (dto.order !== undefined) await recheckLogic(tx, formId);
       return toSection(section);
     });
   }
@@ -111,7 +113,10 @@ export class QuestionsService {
     ifMatch: number | null,
   ) {
     return this.edit(user, formId, ifMatch, async (tx) => {
-      // shortcut: 분기 규칙 테이블이 아직 없어 REFERENCED_BY_LOGIC(409)을 확인하지 못함, #12에서 함께 막는다
+      const ids = (
+        await tx.find(Question, { select: { id: true }, where: { sectionId } })
+      ).map((q) => q.id);
+      await assertNotReferenced(tx, formId, ids, sectionId);
       // 섹션을 지우면 그 안의 질문도 FK cascade로 함께 지워진다
       const { affected } = await tx.delete(FormSection, {
         id: sectionId,
@@ -180,9 +185,9 @@ export class QuestionsService {
     ifMatch: number | null,
   ) {
     return this.edit(user, formId, ifMatch, async (tx) => {
-      // shortcut: 분기 규칙 테이블이 아직 없어 REFERENCED_BY_LOGIC(409)을 확인하지 못함, #12에서 함께 막는다
       const q = await tx.findOneBy(Question, { id: questionId, formId });
       if (!q) throw questionNotFound();
+      await assertNotReferenced(tx, formId, [q.id]);
       await tx.delete(Question, q.id);
       await tx.save(Question, compact(await this.questionsIn(tx, q.sectionId)));
     });
@@ -254,6 +259,8 @@ export class QuestionsService {
           });
       }
       await tx.save(Question, all);
+      // 섹션이 바뀐 질문 때문에 분기가 자기 섹션·앞 섹션을 가리키게 될 수 있다
+      await recheckLogic(tx, formId);
     });
   }
 
@@ -262,7 +269,7 @@ export class QuestionsService {
    * `ifMatch`가 `undefined`면 확인하지 않고, `null`(헤더 없음·형식 오류)이면 428이다.
    * 폼 행을 잠가서 같은 폼의 순서 변경이 서로 엇갈리지 않게 한다.
    */
-  private async edit<T>(
+  async edit<T>(
     user: User,
     formId: number,
     ifMatch: number | null | undefined,
