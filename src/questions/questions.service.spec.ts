@@ -1,6 +1,8 @@
 import type { DataSource, EntityManager } from 'typeorm';
 import type { User } from '../users/user.entity.js';
 import type { FormAccess } from '../forms/form-access.service.js';
+import { LogicRule } from '../logic/logic-rule.entity.js';
+import { FormSection } from './form-section.entity.js';
 import { Question } from './question.entity.js';
 import { QuestionsService, compact } from './questions.service.js';
 
@@ -11,6 +13,7 @@ const q = (id: number, sectionId: number, position: number) =>
 function setup(
   form: { status: string; revision: number } | null,
   all: Question[] = [],
+  rules: Partial<LogicRule>[] = [],
 ) {
   const findOne = vi.fn().mockResolvedValue(form && { id: 7, ...form });
   const save = vi.fn();
@@ -18,7 +21,17 @@ function setup(
   const tx = {
     findOne,
     findBy: vi.fn((entity: unknown) =>
-      Promise.resolve(entity === Question ? all : [{ id: 10 }, { id: 11 }]),
+      Promise.resolve(
+        entity === Question
+          ? all
+          : entity === LogicRule
+            ? rules
+            : [{ id: 10 }, { id: 11 }],
+      ),
+    ),
+    // 섹션은 폼 순서대로 10 → 11
+    find: vi.fn((entity: unknown) =>
+      Promise.resolve(entity === FormSection ? [{ id: 10 }, { id: 11 }] : []),
     ),
     save,
     update,
@@ -113,6 +126,27 @@ describe('QuestionsService.reorderQuestions', () => {
     }
   });
 
+  it('400 when a stored jump would point at its own section after the move', async () => {
+    const all = [q(1, 10, 0), q(2, 11, 0)];
+    const jump = {
+      id: 'r',
+      sourceQuestionId: 1,
+      action: 'GO_TO_SECTION' as const,
+      targetId: 11,
+    };
+    const { service, update } = setup({ status: 'DRAFT', revision: 3 }, all, [
+      jump,
+    ]);
+    const items = [
+      { questionId: 1, sectionId: 11, order: 0 },
+      { questionId: 2, sectionId: 11, order: 1 },
+    ];
+    expect(await codeOf(service.reorderQuestions(user, 7, 3, { items }))).toBe(
+      'LOGIC_SELF_REFERENCE',
+    );
+    expect(update).not.toHaveBeenCalled(); // 트랜잭션이 롤백되고 revision도 그대로
+  });
+
   it('404 for a section of another form', async () => {
     const { service } = setup({ status: 'DRAFT', revision: 3 }, [q(1, 10, 0)]);
     const items = [{ questionId: 1, sectionId: 99, order: 0 }];
@@ -141,6 +175,27 @@ describe('QuestionsService.updateSection', () => {
       [1, 1],
       [2, 2],
     ]);
+  });
+});
+
+describe('QuestionsService.updateSection logic', () => {
+  it('400 LOGIC_CYCLE when moving a section turns a stored jump backward', async () => {
+    const { service, tx } = setup(
+      { status: 'DRAFT', revision: 3 },
+      [q(1, 10, 0)],
+      [{ id: 'r', sourceQuestionId: 1, action: 'GO_TO_SECTION', targetId: 11 }],
+    );
+    const s10 = { id: 10, position: 0, title: 't' };
+    const s11 = { id: 11, position: 1, title: 't' };
+    tx.findOneBy = vi.fn().mockResolvedValue({ ...s11 });
+    // 옮긴 뒤 순서: 11 → 10
+    tx.find = vi
+      .fn()
+      .mockResolvedValueOnce([{ ...s10 }, { ...s11 }])
+      .mockResolvedValueOnce([{ id: 11 }, { id: 10 }]);
+    expect(
+      await codeOf(service.updateSection(user, 7, 11, 3, { order: 0 })),
+    ).toBe('LOGIC_CYCLE');
   });
 });
 
