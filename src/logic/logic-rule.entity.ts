@@ -21,8 +21,8 @@ export class LogicRule {
   @PrimaryColumn({ type: 'int', unsigned: true })
   formId: number;
 
-  // 클라이언트가 정하는 규칙 id (폼 안에서만 유일)
-  @PrimaryColumn({ type: 'varchar', length: 36 })
+  // 클라이언트가 정하는 규칙 id (폼 안에서만 유일). 'r'과 'R'을 다른 id로 보도록 대소문자를 구분한다
+  @PrimaryColumn({ type: 'varchar', length: 36, collation: 'utf8mb4_0900_bin' })
   id: string;
 
   @Column({ type: 'int', unsigned: true })
