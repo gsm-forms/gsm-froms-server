@@ -17,7 +17,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { type Lock, Locks } from '@nestjs/locks';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import type { User } from '../users/user.entity.js';
 import { RosterStudent } from './roster-student.entity.js';
@@ -65,10 +65,10 @@ export class RosterService {
   /** 학생 명단 */
   async status(user: User) {
     this.requireStudent(user);
-    const latest = await this.syncs.findOne({
-      where: {},
-      order: { id: 'DESC' },
-    });
+    let latest = await this.syncs.findOne({ where: {}, order: { id: 'DESC' } });
+    if (latest?.state === 'SYNCING' && (await this.failOrphaned())) {
+      latest = await this.syncs.findOneBy({ id: latest.id });
+    }
     const lastOk = await this.syncs.findOne({
       where: { state: 'SUCCEEDED' },
       order: { id: 'DESC' },
@@ -104,11 +104,7 @@ export class RosterService {
       });
     }
     try {
-      // 잠금을 잡았으니 SYNCING으로 남은 행은 서버가 죽어 끝나지 못한 것이다
-      await this.syncs.update(
-        { state: 'SYNCING' },
-        { state: 'FAILED', finishedAt: new Date() },
-      );
+      await this.failOrphaned(lock);
       const sync = await this.syncs.save({
         state: 'SYNCING',
         startedAt: new Date(),
@@ -121,9 +117,31 @@ export class RosterService {
       void this.syncRest(client, sync, first, lock);
       return { syncId: sync.id };
     } catch (error) {
-      await lock.release();
+      await this.release(lock);
       throw error;
     }
+  }
+
+  /** 잠금을 잡을 수 있다면 SYNCING으로 남은 행은 서버가 죽어 끝나지 못한 것이라 실패로 바꾼다. 바꿨으면 true */
+  private async failOrphaned(held?: Lock): Promise<boolean> {
+    const lock = held ?? (await this.locks.acquire(LOCK_KEY));
+    if (!lock) return false;
+    try {
+      await this.syncs.update(
+        { state: 'SYNCING' },
+        { state: 'FAILED', finishedAt: new Date() },
+      );
+      return true;
+    } finally {
+      if (!held) await this.release(lock);
+    }
+  }
+
+  // 해제에 실패해도 잠금은 만료되니, 원래 결과를 덮지 않고 남기기만 한다
+  private release(lock: Lock) {
+    return lock.release().catch((error: unknown) => {
+      this.logger.error(`명단 동기화 잠금 해제 실패: ${String(error)}`);
+    });
   }
 
   private async syncRest(
@@ -137,18 +155,21 @@ export class RosterService {
       for (let page = 1; page < first.totalPages; page++) {
         all.push(...(await this.fetchPage(client, page)).students);
       }
-      await this.save(all, sync.startedAt);
-      await this.finish(sync, 'SUCCEEDED');
+      await this.save(all, sync);
     } catch (error) {
       this.logger.error(`명단 동기화 실패: ${String(error)}`);
       await this.finish(sync, 'FAILED').catch(() => undefined);
     } finally {
-      await lock.release();
+      await this.release(lock);
     }
   }
 
-  private finish(sync: RosterSync, state: 'SUCCEEDED' | 'FAILED') {
-    return this.syncs.update(sync.id, { state, finishedAt: new Date() });
+  // 이미 다른 실행이 실패로 바꾼 행은 건드리지 않는다
+  private finish(sync: RosterSync, state: 'FAILED') {
+    return this.syncs.update(
+      { id: sync.id, state: 'SYNCING' },
+      { state, finishedAt: new Date() },
+    );
   }
 
   private async fetchPage(client: DataGsmClient, page: number) {
@@ -162,8 +183,9 @@ export class RosterService {
     }
   }
 
-  // 전부 받은 뒤 한 트랜잭션으로 반영해서, 중간에 실패해도 이전 명단이 그대로 남는다
-  private save(all: Page['students'], syncedAt: Date) {
+  // 전부 받은 뒤 한 트랜잭션으로 명단과 성공 기록을 함께 반영해서, 중간에 실패해도 이전 명단이 그대로 남는다
+  private save(all: Page['students'], sync: RosterSync) {
+    const syncedAt = sync.startedAt;
     const rows = all.map((s) => ({
       datagsmId: String(s.id),
       name: s.name,
@@ -174,11 +196,21 @@ export class RosterService {
       syncedAt,
     }));
     return this.students.manager.transaction(async (em) => {
+      // 잠금을 잃고 다른 실행이 이 동기화를 실패로 바꿨다면 저장하지 않는다
+      const current = await em.getRepository(RosterSync).findOne({
+        where: { id: sync.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (current?.state !== 'SYNCING')
+        throw new Error('동기화가 이미 끝났습니다');
       const repo = em.getRepository(RosterStudent);
+      await repo.update({ active: true }, { active: false });
       for (let i = 0; i < rows.length; i += SAVE_CHUNK) {
         await repo.upsert(rows.slice(i, i + SAVE_CHUNK), ['datagsmId']);
       }
-      await repo.update({ syncedAt: LessThan(syncedAt) }, { active: false });
+      await em
+        .getRepository(RosterSync)
+        .update(sync.id, { state: 'SUCCEEDED', finishedAt: new Date() });
     });
   }
 

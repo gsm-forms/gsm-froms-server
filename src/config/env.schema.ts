@@ -12,7 +12,11 @@ export const envSchema = z.object({
   DATAGSM_REDIRECT_URI: z.url(),
   FRONTEND_URL: z.url(),
   // 명단 동기화(student:read) OpenAPI 키. 30일마다 만료되며, 없으면 동기화만 막힌다
-  DATAGSM_OPENAPI_KEY: z.string().min(1).optional(),
+  // .env.example처럼 비워 둔 값은 미설정으로 본다
+  DATAGSM_OPENAPI_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
   // 명단 동기화를 실행할 수 있는 서비스 운영자 이메일 (쉼표로 구분)
   OPERATOR_EMAILS: z
     .string()
