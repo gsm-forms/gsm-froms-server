@@ -8,6 +8,7 @@ import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
+import { RosterModule } from './roster/roster.module.js';
 import { QuestionsModule } from './questions/questions.module.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
 import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
@@ -25,6 +26,7 @@ import { UsersModule } from './users/users.module.js';
     FormsModule,
     QuestionsModule,
     LogicModule,
+    RosterModule,
   ],
   controllers: [AppController],
   providers: [

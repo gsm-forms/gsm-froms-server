@@ -5,6 +5,7 @@ import { Locks1796399856818 } from './1796399856818-Locks.js';
 import { Forms1797081007765 } from './1797081007765-Forms.js';
 import { Questions1797170000000 } from './1797170000000-Questions.js';
 import { Logic1797250000000 } from './1797250000000-Logic.js';
+import { Roster1797400000000 } from './1797400000000-Roster.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
 export const migrations = [
@@ -15,4 +16,5 @@ export const migrations = [
   Forms1797081007765,
   Questions1797170000000,
   Logic1797250000000,
+  Roster1797400000000,
 ];

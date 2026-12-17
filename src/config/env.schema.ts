@@ -11,6 +11,18 @@ export const envSchema = z.object({
   DATAGSM_CLIENT_SECRET: z.string().min(1),
   DATAGSM_REDIRECT_URI: z.url(),
   FRONTEND_URL: z.url(),
+  // 명단 동기화(student:read) OpenAPI 키. 30일마다 만료되며, 없으면 동기화만 막힌다
+  DATAGSM_OPENAPI_KEY: z.string().min(1).optional(),
+  // 명단 동기화를 실행할 수 있는 서비스 운영자 이메일 (쉼표로 구분)
+  OPERATOR_EMAILS: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((e) => e.trim())
+        .filter(Boolean),
+    ),
   // DataGSM refresh token 암호화 키: 32바이트의 base64
   TOKEN_ENCRYPTION_KEY: z
     .base64()
