@@ -66,7 +66,10 @@ export class RosterService {
   async status(user: User) {
     this.requireStudent(user);
     let latest = await this.syncs.findOne({ where: {}, order: { id: 'DESC' } });
-    if (latest?.state === 'SYNCING' && (await this.failOrphaned())) {
+    if (
+      latest?.state === 'SYNCING' &&
+      (await this.failOrphaned(undefined, latest.id))
+    ) {
       latest = await this.syncs.findOneBy({ id: latest.id });
     }
     const lastOk = await this.syncs.findOne({
@@ -123,12 +126,13 @@ export class RosterService {
   }
 
   /** 잠금을 잡을 수 있다면 SYNCING으로 남은 행은 서버가 죽어 끝나지 못한 것이라 실패로 바꾼다. 바꿨으면 true */
-  private async failOrphaned(held?: Lock): Promise<boolean> {
+  private async failOrphaned(held?: Lock, id?: number): Promise<boolean> {
     const lock = held ?? (await this.locks.acquire(LOCK_KEY));
     if (!lock) return false;
     try {
+      // 조회가 본 행만 바꾼다. 그 사이 새로 시작된 실행은 건드리지 않는다
       await this.syncs.update(
-        { state: 'SYNCING' },
+        id ? { id, state: 'SYNCING' } : { state: 'SYNCING' },
         { state: 'FAILED', finishedAt: new Date() },
       );
       return true;
