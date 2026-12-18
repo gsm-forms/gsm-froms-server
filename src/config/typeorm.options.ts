@@ -8,6 +8,8 @@ import { FormSection } from '../questions/form-section.entity.js';
 import { LogicRule } from '../logic/logic-rule.entity.js';
 import { Question } from '../questions/question.entity.js';
 import { LockRow } from '../locks/lock.entity.js';
+import { RosterStudent } from '../roster/roster-student.entity.js';
+import { RosterSync } from '../roster/roster-sync.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
 import type { Env } from './env.schema.js';
@@ -39,6 +41,8 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormSection,
       Question,
       LogicRule,
+      RosterStudent,
+      RosterSync,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만
