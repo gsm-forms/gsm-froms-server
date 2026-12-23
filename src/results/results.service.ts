@@ -109,7 +109,7 @@ export class ResultsService {
   }
 
   async statistics(user: User, formId: number) {
-    await this.access.require(formId, user);
+    const role = await this.access.require(formId, user);
     return this.dataSource.transaction(async (tx) =>
       statistics(
         await tx.findBy(FormVersion, { formId }),
@@ -117,6 +117,7 @@ export class ResultsService {
           select: { version: true, answers: true },
           where: { formId },
         }),
+        role === 'OWNER' || role === 'RESULT_MANAGER',
       ),
     );
   }

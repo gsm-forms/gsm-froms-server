@@ -42,7 +42,11 @@ describe('statistics', () => {
   const versions = [{ version: 1, content }];
 
   it('5명 미만은 분포를 숨긴다', () => {
-    const { questions } = statistics(versions, Array(4).fill(respond('a')));
+    const { questions } = statistics(
+      versions,
+      Array(4).fill(respond('a')),
+      true,
+    );
     expect(questions[0]).toMatchObject({
       answeredCount: 4,
       distribution: null,
@@ -51,11 +55,11 @@ describe('statistics', () => {
   });
 
   it('스킵과 무응답을 나눠 세고 주관식 원문은 내지 않는다', () => {
-    const { totalResponses, questions } = statistics(versions, [
-      ...Array(5).fill(respond('a', '원문')),
-      respond('a'),
-      respond('b'),
-    ]);
+    const { totalResponses, questions } = statistics(
+      versions,
+      [...Array(5).fill(respond('a', '원문')), respond('a'), respond('b')],
+      true,
+    );
     expect(totalResponses).toBe(7);
     expect(questions[0].distribution).toEqual([
       // b=1을 숨기면 7-6으로 드러나므로 a도 숨긴다
@@ -117,6 +121,63 @@ describe('선택지별 소그룹 숨김', () => {
   it('숫자 답은 5명 미만인 값을 내지 않는다', () => {
     const values = [...of(9, 1), ...of(3, 2), ...of(2, 3)];
     expect(distributionOf('NUMBER', values)).toEqual([{ value: 1, count: 9 }]);
+  });
+});
+
+describe('숨긴 값이 역산되지 않게', () => {
+  const answers = [...Array(6).fill(respond('a')), respond('b')];
+
+  it('원문 권한이 없으면 분기 관련 문항의 수를 모두 숨긴다', () => {
+    const { questions } = statistics([{ version: 1, content }], answers);
+    for (const q of questions) {
+      expect(q).toMatchObject({
+        answeredCount: null,
+        skippedCount: null,
+        unansweredCount: null,
+        distribution: null,
+        hidden: true,
+      });
+    }
+  });
+
+  it('섹션 이동으로 건너뛰는 문항도 숨기고, 무관한 문항은 보인다', () => {
+    const jump = {
+      sections: [{ id: 1 }, { id: 2 }, { id: 3 }],
+      questions: [
+        question(1, 'SINGLE_CHOICE'),
+        { ...question(2, 'SHORT_TEXT'), sectionId: 2 },
+        { ...question(3, 'SHORT_TEXT'), sectionId: 3 },
+      ],
+      logic: [{ ...content.logic[0], action: 'GO_TO_SECTION', targetId: 3 }],
+    } as unknown as VersionContent;
+    const { questions } = statistics([{ version: 1, content: jump }], answers);
+    expect(questions.map((q) => q.answeredCount)).toEqual([null, null, 0]);
+  });
+
+  it('지운 선택지의 답도 세고 숨김 판단에 넣는다', () => {
+    const of = (ids: string[]) =>
+      ({
+        sections: [{ id: 1 }],
+        questions: [
+          {
+            ...question(1, 'SINGLE_CHOICE'),
+            options: ids.map((id) => ({ id, label: id })),
+          },
+        ],
+        logic: [],
+      }) as unknown as VersionContent;
+    const { questions } = statistics(
+      [
+        { version: 1, content: of(['a', 'b']) },
+        { version: 2, content: of(['a', 'c']) },
+      ],
+      [...Array(5).fill(respond('a')), respond('b')],
+    );
+    expect(questions[0].distribution).toEqual([
+      { value: 'a', label: 'a', count: null },
+      { value: 'c', label: 'c', count: 0 },
+      { value: 'b', label: 'b', count: null },
+    ]);
   });
 });
 

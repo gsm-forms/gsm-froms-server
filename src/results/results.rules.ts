@@ -135,13 +135,37 @@ function distribution(q: Question, values: Answer['value'][]) {
   }
 }
 
+/** 분기 조건이 되거나, 분기에 따라 보이거나 건너뛰는 문항 */
+function branchQuestions({ sections, questions, logic }: VersionContent) {
+  const order = new Map(sections.map((s, i) => [s.id, i]));
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  return logic.flatMap((r) => {
+    if (r.action === 'SHOW') return [r.sourceQuestionId, r.targetId];
+    const from = order.get(byId.get(r.sourceQuestionId)!.sectionId)!;
+    const to = order.get(r.targetId)!;
+    const skippable = questions.filter((q) => {
+      const at = order.get(q.sectionId)!;
+      return from < at && at < to;
+    });
+    return [r.sourceQuestionId, ...skippable.map((q) => q.id)];
+  });
+}
+
+/** 지운 선택지·행도 옛 답에는 남아 있어, 빼고 세면 전체에서 뺀 값으로 드러난다 */
+const union = <T extends { id: string }>(newer: T[], older: T[]) => [
+  ...newer,
+  ...older.filter((o) => !newer.some((n) => n.id === o.id)),
+];
+
 /**
  * 문항별 집계. 게시 버전이 여럿이면 질문 id로 합치고, 정의는 그 질문이 있는 가장 새 버전을 쓴다.
- * 문항마다 answered + skipped(분기로 안 보임) + unanswered = 그 질문이 있는 버전의 응답 수
+ * 문항마다 answered + skipped(분기로 안 보임) + unanswered = 그 질문이 있는 버전의 응답 수.
+ * 원문을 못 보는 역할(canReadRaw=false)에게는 분기 관련 문항의 수를 모두 숨긴다
  */
 export function statistics(
   versions: { version: number; content: VersionContent }[],
   responses: Response[],
+  canReadRaw = false,
 ) {
   const latest = new Map<number, Question>();
   const contents = new Map<number, VersionContent>();
@@ -149,7 +173,15 @@ export function statistics(
   for (const v of [...versions].sort((a, b) => b.version - a.version)) {
     contents.set(v.version, v.content);
     for (const q of v.content.questions) {
-      if (!latest.has(q.id)) latest.set(q.id, q);
+      const newer = latest.get(q.id);
+      if (!newer) latest.set(q.id, q);
+      else if (newer.type === q.type) {
+        latest.set(q.id, {
+          ...newer,
+          options: union(newer.options, q.options),
+          rows: union(newer.rows, q.rows),
+        });
+      }
     }
   }
   const tally = new Map(
@@ -179,10 +211,25 @@ export function statistics(
       }
     }
   }
+  const restricted = new Set(
+    canReadRaw ? [] : versions.flatMap((v) => branchQuestions(v.content)),
+  );
   return {
     totalResponses: responses.length,
     questions: [...latest.values()].map((q) => {
       const { answered, skipped, unanswered, values } = tally.get(q.id)!;
+      if (restricted.has(q.id)) {
+        return {
+          questionId: q.id,
+          title: q.title,
+          type: q.type,
+          answeredCount: null,
+          skippedCount: null,
+          unansweredCount: null,
+          distribution: null,
+          hidden: true,
+        };
+      }
       const hidden = values.length < MIN_GROUP;
       return {
         questionId: q.id,
