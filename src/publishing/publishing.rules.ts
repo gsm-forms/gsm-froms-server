@@ -1,0 +1,104 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  ANONYMITIES,
+  type Form,
+  type FormStatus,
+} from '../forms/form.entity.js';
+
+export const STATUS_ACTIONS = [
+  'PUBLISH',
+  'SCHEDULE',
+  'PAUSE',
+  'RESUME',
+  'CLOSE',
+  'ARCHIVE',
+] as const;
+export type StatusAction = (typeof STATUS_ACTIONS)[number];
+
+const TRANSITIONS: Record<
+  StatusAction,
+  { from: FormStatus[]; to: FormStatus }
+> = {
+  PUBLISH: { from: ['DRAFT', 'SCHEDULED'], to: 'PUBLISHED' },
+  SCHEDULE: { from: ['DRAFT', 'SCHEDULED', 'PAUSED'], to: 'SCHEDULED' },
+  PAUSE: { from: ['SCHEDULED', 'PUBLISHED'], to: 'PAUSED' },
+  RESUME: { from: ['PAUSED'], to: 'PUBLISHED' },
+  CLOSE: { from: ['SCHEDULED', 'PUBLISHED', 'PAUSED'], to: 'CLOSED' },
+  ARCHIVE: { from: ['DRAFT', 'CLOSED'], to: 'ARCHIVED' },
+};
+
+export const invalidPeriod = (message: string) =>
+  new BadRequestException({ code: 'INVALID_PERIOD', message });
+
+type Period = Pick<Form, 'openAt' | 'closeAt' | 'editUntil'>;
+
+/** 저장된 상태에 지난 시간을 반영한 상태. 예약 작업이 아직 안 돌았어도 같은 판단을 한다 */
+export function effectiveStatus(
+  { status, openAt, closeAt }: Pick<Form, 'status' | 'openAt' | 'closeAt'>,
+  now: Date,
+): FormStatus {
+  const running = ['SCHEDULED', 'PUBLISHED', 'PAUSED'].includes(status);
+  if (running && closeAt && closeAt <= now) return 'CLOSED';
+  if (status === 'SCHEDULED' && openAt && openAt <= now) return 'PUBLISHED';
+  return status;
+}
+
+export function checkPeriod({ openAt, closeAt, editUntil }: Period) {
+  if (openAt && closeAt && closeAt <= openAt) {
+    throw invalidPeriod('마감 시각은 시작 시각보다 뒤여야 합니다');
+  }
+  if (editUntil && openAt && editUntil <= openAt) {
+    throw invalidPeriod('수정 기한은 시작 시각보다 뒤여야 합니다');
+  }
+  if (editUntil && closeAt && editUntil > closeAt) {
+    throw invalidPeriod('수정 기한은 마감 시각을 넘을 수 없습니다');
+  }
+}
+
+/** 동작을 적용한 다음 상태와 게시 시각 */
+export function transition(
+  form: Pick<Form, 'status' | 'openAt' | 'closeAt' | 'editUntil'>,
+  action: StatusAction,
+  publishAt: Date | undefined,
+  now: Date,
+): { status: FormStatus; openAt: Date | null } {
+  const { from, to } = TRANSITIONS[action];
+  const current = effectiveStatus(form, now);
+  if (!from.includes(current)) {
+    throw new ConflictException({
+      code: 'INVALID_TRANSITION',
+      message: `${current} 상태에서는 ${action}할 수 없습니다`,
+    });
+  }
+  let { openAt } = form;
+  if (action === 'SCHEDULE') {
+    openAt = publishAt ?? openAt;
+    if (!openAt || openAt <= now) {
+      throw invalidPeriod('예약 게시 시각은 지금보다 뒤여야 합니다');
+    }
+  } else if (action === 'PUBLISH') {
+    openAt = now; // 지금 게시하면 바로 응답을 받는다
+  }
+  // 열리기 전에 일시정지한 폼은 재개해도 예약 시각을 기다린다. 바로 열려면 재개 후 PUBLISH
+  const status =
+    action === 'RESUME' && openAt && openAt > now ? 'SCHEDULED' : to;
+  if (status === 'PUBLISHED' || status === 'SCHEDULED') {
+    checkPeriod({ ...form, openAt });
+  }
+  return { status, openAt };
+}
+
+/** 게시한 적이 있으면 덜 익명인 쪽으로 바꿀 수 없다 */
+export function assertAnonymityKept(
+  before: Form['anonymity'],
+  after: Form['anonymity'],
+  published: boolean,
+) {
+  // shortcut: 응답 테이블이 아직 없어 게시 여부로 막는다. #15에서 '응답이 있을 때'로 바꾼다
+  if (published && ANONYMITIES.indexOf(after) < ANONYMITIES.indexOf(before)) {
+    throw new ConflictException({
+      code: 'ANONYMITY_LOCKED',
+      message: '게시한 뒤에는 익명성을 낮출 수 없습니다',
+    });
+  }
+}

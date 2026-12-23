@@ -292,11 +292,11 @@ export class QuestionsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!form) throw formNotFound();
-      // shortcut: DRAFT만 고칠 수 있게 막음. 게시 후 수정(새 버전 발행)은 #14에서 정한다
-      if (form.status !== 'DRAFT') {
+      // 게시 후에는 일시정지해야 고칠 수 있고, 재개하면 새 버전이 발행된다 (publishing/)
+      if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
         throw new ConflictException({
           code: 'PUBLISHED_IMMUTABLE',
-          message: '게시된 폼은 구조를 고칠 수 없습니다',
+          message: '게시된 폼은 일시정지한 뒤에 구조를 고칠 수 있습니다',
         });
       }
       if (ifMatch !== undefined && ifMatch !== form.revision) {

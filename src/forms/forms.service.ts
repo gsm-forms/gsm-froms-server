@@ -6,12 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { LogicRule } from '../logic/logic-rule.entity.js';
-import { FormSection } from '../questions/form-section.entity.js';
-import { Question } from '../questions/question.entity.js';
 import { Page } from '../http/page.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
+import { loadContent } from './form-content.js';
 import { type FormRole, FormMember } from './form-member.entity.js';
 import { Form } from './form.entity.js';
 import { toCreated, toDetail, toSummary } from './form.view.js';
@@ -96,11 +94,22 @@ export class FormsService {
       .createQueryBuilder()
       .update(Form)
       .set({ ...dto, revision: () => 'revision + 1' })
-      .where('id = :formId AND revision = :revision', { formId, revision })
+      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
+      .where(
+        "id = :formId AND revision = :revision AND status IN ('DRAFT', 'PAUSED')",
+        { formId, revision },
+      )
       .execute();
     if (!affected) {
+      const form = await this.forms.findOneBy({ id: formId });
       // 그 사이 삭제됐으면 충돌이 아니라 404
-      if (!(await this.forms.existsBy({ id: formId }))) throw formNotFound();
+      if (!form) throw formNotFound();
+      if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
+        throw new ConflictException({
+          code: 'PUBLISHED_IMMUTABLE',
+          message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
+        });
+      }
       throw new ConflictException({
         code: 'REVISION_CONFLICT',
         message:
@@ -121,23 +130,7 @@ export class FormsService {
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.findOneBy(Form, { id: formId });
       if (!form) throw formNotFound();
-      const sections = await tx.find(FormSection, {
-        where: { formId },
-        order: { position: 'ASC', id: 'ASC' },
-      });
-      // 섹션 순서 → 섹션 안 순서로 정렬해서 내려준다
-      const questions = await tx
-        .createQueryBuilder(Question, 'q')
-        .innerJoin('q.section', 's')
-        .where('q.formId = :formId', { formId })
-        .orderBy('s.position', 'ASC')
-        .addOrderBy('q.position', 'ASC')
-        .addOrderBy('q.id', 'ASC')
-        .getMany();
-      const rules = await tx.find(LogicRule, {
-        where: { formId },
-        order: { position: 'ASC' },
-      });
+      const { sections, questions, rules } = await loadContent(tx, formId);
       return { form, view: toDetail(form, role, sections, questions, rules) };
     });
   }

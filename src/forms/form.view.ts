@@ -3,6 +3,7 @@ import type { FormSection } from '../questions/form-section.entity.js';
 import type { Question } from '../questions/question.entity.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { toRule } from '../logic/logic.view.js';
+import { toSettings } from '../publishing/publishing.view.js';
 import type { Form } from './form.entity.js';
 import type { FormRole } from './form-member.entity.js';
 
@@ -13,7 +14,7 @@ export const toCreated = ({ id, title, status, revision }: Form) => ({
   revision,
 });
 
-// 설정·표지는 #14, #22에서 채운다. 그 전까지는 빈 값으로 응답한다
+// 표지는 #22에서 채운다. 그 전까지는 빈 값으로 응답한다
 export const toDetail = (
   form: Form,
   role: FormRole,
@@ -28,19 +29,19 @@ export const toDetail = (
   sections: sections.map(toSection),
   questions: questions.map(toQuestion),
   logic: rules.map(toRule),
-  settings: {},
+  settings: toSettings(form),
   status: form.status,
   role,
 });
 
-// 응답 수는 #15, 기간은 #14 전까지 0·null
+// 응답 수는 #15 전까지 0
 export const toSummary = (form: Form, role: FormRole) => ({
   id: form.id,
   title: form.title,
   status: form.status,
   role,
   responseCount: 0,
-  openAt: null,
-  closeAt: null,
+  openAt: form.openAt,
+  closeAt: form.closeAt,
   updatedAt: form.updatedAt,
 });
