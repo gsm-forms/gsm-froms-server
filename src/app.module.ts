@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -8,6 +9,7 @@ import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
+import { PublishingModule } from './publishing/publishing.module.js';
 import { RosterModule } from './roster/roster.module.js';
 import { QuestionsModule } from './questions/questions.module.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
@@ -19,6 +21,7 @@ import { UsersModule } from './users/users.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
+    ScheduleModule.forRoot(),
     DatabaseModule,
     DatabaseLocksModule,
     AuthModule,
@@ -27,6 +30,7 @@ import { UsersModule } from './users/users.module.js';
     QuestionsModule,
     LogicModule,
     RosterModule,
+    PublishingModule,
   ],
   controllers: [AppController],
   providers: [

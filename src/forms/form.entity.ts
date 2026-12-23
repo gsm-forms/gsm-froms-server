@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
@@ -16,7 +17,17 @@ export const FORM_STATUSES = [
 ] as const;
 export type FormStatus = (typeof FORM_STATUSES)[number];
 
+export const VISIBILITIES = ['LINK', 'LISTED'] as const;
+// 뒤로 갈수록 더 익명이다
+export const ANONYMITIES = ['NAMED', 'CREATOR_ANONYMOUS', 'UNLINKED'] as const;
+export const RESULT_VISIBILITIES = [
+  'PRIVATE',
+  'AFTER_CLOSE',
+  'PUBLIC',
+] as const;
+
 @Entity('forms')
+@Index('idx_forms_status_open', ['status', 'openAt'])
 export class Form {
   @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
   id: number;
@@ -33,6 +44,28 @@ export class Form {
   // 수정할 때마다 1씩 오른다. ETag / If-Match로 동시 수정을 막는 데 쓴다
   @Column({ type: 'int', unsigned: true, default: 1 })
   revision: number;
+
+  @Column({ type: 'varchar', length: 10, default: 'LINK' })
+  visibility: (typeof VISIBILITIES)[number];
+
+  // 응답을 받는 기간. 예약 게시는 openAt에 게시되고, closeAt이 지나면 마감된다
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  openAt: Date | null;
+
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  closeAt: Date | null;
+
+  @Column({ type: 'boolean', default: false })
+  allowEdit: boolean;
+
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  editUntil: Date | null;
+
+  @Column({ type: 'varchar', length: 20, default: 'NAMED' })
+  anonymity: (typeof ANONYMITIES)[number];
+
+  @Column({ type: 'varchar', length: 20, default: 'PRIVATE' })
+  resultVisibility: (typeof RESULT_VISIBILITIES)[number];
 
   @CreateDateColumn()
   createdAt: Date;
