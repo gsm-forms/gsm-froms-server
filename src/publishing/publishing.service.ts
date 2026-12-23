@@ -18,7 +18,6 @@ import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { FormResponse } from '../responses/form-response.entity.js';
-import { FormSubmission } from '../responses/form-submission.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -33,6 +32,7 @@ import {
 } from './publishing.rules.js';
 import type { Audience, ChangeStatus, Settings } from './publishing.schema.js';
 import { toSettings } from './publishing.view.js';
+import { submittedStudentIds } from './submitted-students.js';
 
 @Injectable()
 export class PublishingService {
@@ -156,7 +156,7 @@ export class PublishingService {
       const submitted =
         form.anonymity === 'UNLINKED'
           ? null
-          : await this.submittedStudentIds(tx, formId);
+          : await submittedStudentIds(tx, formId);
       return {
         before: before.length,
         after: after.length,
@@ -292,25 +292,6 @@ export class PublishingService {
       questions: questions.map(toQuestion),
       logic: rules.map(toRule),
     };
-  }
-
-  /** 제출한 학생의 roster id. 응답 자격 확인과 같이 학번+이름으로 잇는다 */
-  private async submittedStudentIds(
-    tx: EntityManager,
-    formId: number,
-  ): Promise<number[]> {
-    const rows = await tx
-      .createQueryBuilder(FormSubmission, 's')
-      .innerJoin('s.user', 'u')
-      .innerJoin(
-        RosterStudent,
-        'r',
-        'r.studentNumber = u.studentNumber AND r.name = u.name AND r.active = true',
-      )
-      .select('r.id', 'id')
-      .where('s.formId = :formId', { formId })
-      .getRawMany<{ id: number }>();
-    return rows.map((r) => r.id);
   }
 
   /** 조건에 맞는 재학생의 roster id. 명단을 한 번도 받지 못했으면 409 */
