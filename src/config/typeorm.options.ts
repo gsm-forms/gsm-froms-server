@@ -12,6 +12,8 @@ import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { FormResponse } from '../responses/form-response.entity.js';
+import { FormSubmission } from '../responses/form-submission.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
 import type { Env } from './env.schema.js';
@@ -47,6 +49,8 @@ export const typeOrmOptions = (env: DbEnv) =>
       RosterSync,
       FormVersion,
       FormAudience,
+      FormResponse,
+      FormSubmission,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만

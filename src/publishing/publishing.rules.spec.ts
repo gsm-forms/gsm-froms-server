@@ -80,11 +80,14 @@ describe('effectiveStatus', () => {
 
 describe('assertAnonymityKept', () => {
   it('blocks lowering anonymity only after publishing', () => {
-    expect(codeOf(() => assertAnonymityKept('UNLINKED', 'NAMED', true))).toBe(
-      'ANONYMITY_LOCKED',
-    );
-    assertAnonymityKept('UNLINKED', 'NAMED', false);
-    assertAnonymityKept('NAMED', 'UNLINKED', true);
+    expect(
+      codeOf(() => assertAnonymityKept('UNLINKED', 'NAMED', true, false)),
+    ).toBe('ANONYMITY_LOCKED');
+    assertAnonymityKept('UNLINKED', 'NAMED', false, false);
+    assertAnonymityKept('NAMED', 'UNLINKED', true, false);
+    expect(
+      codeOf(() => assertAnonymityKept('NAMED', 'UNLINKED', true, true)),
+    ).toBe('ANONYMITY_LOCKED');
   });
 });
 

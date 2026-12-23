@@ -1,0 +1,124 @@
+import type { HttpException } from '@nestjs/common';
+import type { VersionContent } from '../publishing/form-version.entity.js';
+import { checkAnswers } from './responses.rules.js';
+
+type Question = VersionContent['questions'][number];
+
+const question = (id: number, patch: Partial<Question> = {}): Question => ({
+  id,
+  sectionId: 1,
+  type: 'SHORT_TEXT',
+  title: `q${id}`,
+  description: null,
+  required: true,
+  options: [],
+  rows: [],
+  validation: null,
+  order: id,
+  ...patch,
+});
+const content = (
+  questions: Question[],
+  logic: VersionContent['logic'] = [],
+): VersionContent => ({
+  title: 't',
+  description: null,
+  sections: [1, 2, 3].map((id) => ({
+    id,
+    title: 's',
+    description: null,
+    order: id,
+  })),
+  questions,
+  logic,
+});
+const options = [
+  { id: 'a', label: 'A' },
+  { id: 'b', label: 'B' },
+];
+const failed = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    const body = (error as HttpException).getResponse() as {
+      details: { field: string }[];
+    };
+    return body.details.map((d) => d.field);
+  }
+  return [];
+};
+
+describe('checkAnswers', () => {
+  it('필수, 모르는 질문, 중복 답을 거절한다', () => {
+    const form = content([question(1), question(2, { required: false })]);
+    expect(failed(() => checkAnswers(form, []))).toEqual(['answers.1']);
+    const bad = [
+      { questionId: 1, value: 'x' },
+      { questionId: 1, value: 'y' },
+      { questionId: 9, value: 'x' },
+    ];
+    expect(failed(() => checkAnswers(form, bad))).toEqual([
+      'answers.1',
+      'answers.9',
+    ]);
+  });
+
+  it('SHOW와 GO_TO_SECTION으로 숨은 질문은 필수가 아니고 답도 버린다', () => {
+    const rule = {
+      operator: 'EQUALS' as const,
+      value: 'a',
+      sourceQuestionId: 1,
+      combine: 'AND' as const,
+    };
+    const form = content(
+      [
+        question(1, { type: 'SINGLE_CHOICE', options }),
+        question(2),
+        question(3, { sectionId: 2 }),
+        question(4, { sectionId: 3 }),
+      ],
+      [
+        { ...rule, id: 'r1', action: 'SHOW', targetId: 2 },
+        { ...rule, id: 'r2', action: 'GO_TO_SECTION', targetId: 3 },
+      ],
+    );
+    const picked = (value: string) => [
+      { questionId: 1, value },
+      { questionId: 3, value: '건너뜀' },
+      { questionId: 4, value: 'x' },
+    ];
+    // a: 2번이 보이고(필수) 2섹션은 건너뛴다
+    expect(failed(() => checkAnswers(form, picked('a')))).toEqual([
+      'answers.2',
+    ]);
+    // b: 2번은 숨고 3번이 보인다
+    expect(checkAnswers(form, picked('b')).map((a) => a.questionId)).toEqual([
+      1, 3, 4,
+    ]);
+  });
+
+  it.each<[Partial<Question>, unknown, unknown]>([
+    [{ validation: { regex: '^\\d+$' } }, '12', 'ab'],
+    [{ validation: { regex: '^(a+)+$' } }, 'aaa', `${'a'.repeat(40)}!`],
+    [{ type: 'NUMBER', validation: { integer: true, max: 3 } }, 3, 1.5],
+    [{ type: 'SCALE' }, 5, 6],
+    [{ type: 'DATE' }, '2026-02-28', '2026-02-30'],
+    [{ type: 'TIME' }, '23:59', '24:00'],
+    [{ type: 'DROPDOWN', options }, 'a', 'z'],
+    [{ type: 'MULTI_CHOICE', options }, ['a', 'b'], ['a', 'a']],
+    [{ type: 'RANKING', options }, ['b', 'a'], ['a']],
+    [
+      { type: 'GRID', options, rows: [{ id: 'r', label: 'R' }] },
+      { r: 'a' },
+      { r: 'z' },
+    ],
+  ])('%o', (patch, good, bad) => {
+    const form = content([question(1, patch)]);
+    expect(checkAnswers(form, [{ questionId: 1, value: good }])).toHaveLength(
+      1,
+    );
+    expect(
+      failed(() => checkAnswers(form, [{ questionId: 1, value: bad }])),
+    ).toEqual(['answers.1']);
+  });
+});

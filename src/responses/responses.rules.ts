@@ -1,0 +1,215 @@
+import { BadRequestException } from '@nestjs/common';
+import { runInNewContext } from 'node:vm';
+import { z } from 'zod';
+import type { VersionContent } from '../publishing/form-version.entity.js';
+import type { Answer } from './form-response.entity.js';
+
+type Question = VersionContent['questions'][number];
+type Rule = VersionContent['logic'][number];
+
+const isEmpty = (v: unknown) =>
+  v === undefined ||
+  (typeof v === 'string' && !v.trim()) ||
+  (typeof v === 'object' && v !== null && !Object.keys(v).length);
+
+/** 값 하나와 규칙 하나의 비교. 답이 없으면 어떤 조건도 참이 아니다 */
+function matches({ operator, value }: Rule, answer: unknown): boolean {
+  if (isEmpty(answer)) return false;
+  // 선택지는 id, GRID는 고른 열 id들로 비교한다
+  const given = (
+    typeof answer === 'object' ? Object.values(answer as object) : [answer]
+  ).map(String);
+  const wanted = [value].flat().map(String);
+  const equals =
+    given.length === wanted.length && wanted.every((w) => given.includes(w));
+  if (operator === 'EQUALS') return equals;
+  if (operator === 'NOT_EQUALS') return !equals;
+  if (operator === 'CONTAINS') {
+    return typeof answer === 'string'
+      ? wanted.every((w) => answer.includes(w))
+      : wanted.every((w) => given.includes(w));
+  }
+  // 크기 비교: 숫자는 수로, DATE·TIME 문자열은 사전순이 곧 시간순
+  const a = typeof answer === 'number' ? answer : String(answer);
+  const b = typeof answer === 'number' ? Number(wanted[0]) : wanted[0];
+  if (operator === 'GT') return a > b;
+  if (operator === 'GTE') return a >= b;
+  if (operator === 'LT') return a < b;
+  return a <= b;
+}
+
+/**
+ * 답에 따라 응답자에게 보이는 질문들.
+ * - SHOW: 대상 질문은 조건이 참일 때만 보인다
+ * - GO_TO_SECTION: 조건이 참이면 조건 질문의 섹션과 대상 섹션 사이를 건너뛴다
+ * 같은 대상의 규칙들은 저장한 순서대로 각 규칙의 combine(AND/OR)으로 잇는다
+ */
+export function visibleQuestions(
+  { sections, questions, logic }: VersionContent,
+  answers: ReadonlyMap<number, unknown>,
+): Question[] {
+  const order = new Map(sections.map((s, i) => [s.id, i]));
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const group = (action: Rule['action']) => {
+    const map = new Map<number, Rule[]>();
+    for (const r of logic.filter((r) => r.action === action)) {
+      map.set(r.targetId, [...(map.get(r.targetId) ?? []), r]);
+    }
+    return map;
+  };
+  const shows = group('SHOW');
+  const jumps = [...group('GO_TO_SECTION')].map(([target, rules]) => ({
+    rules,
+    to: order.get(target)!,
+    from: Math.max(
+      ...rules.map((r) => order.get(byId.get(r.sourceQuestionId)!.sectionId)!),
+    ),
+  }));
+  const memo = new Map<number, boolean>();
+  const visible = (q: Question): boolean => {
+    const known = memo.get(q.id);
+    if (known !== undefined) return known;
+    memo.set(q.id, false); // 서로 물리는 조건은 숨김으로 본다
+    const at = order.get(q.sectionId)!;
+    const skipped = jumps.some(
+      (j) => j.from < at && at < j.to && holds(j.rules),
+    );
+    const rules = shows.get(q.id);
+    const result = !skipped && (!rules || holds(rules));
+    memo.set(q.id, result);
+    return result;
+  };
+  const holds = (rules: Rule[]): boolean =>
+    rules.reduce((acc, r, i) => {
+      const source = byId.get(r.sourceQuestionId)!;
+      const ok = visible(source) && matches(r, answers.get(source.id));
+      if (i === 0) return ok;
+      return r.combine === 'OR' ? acc || ok : acc && ok;
+    }, false);
+  return questions.filter(visible);
+}
+
+// 정규식은 폼 작성자가 쓴 것이라 백트래킹이 폭주해도 서버가 멈추지 않게 시간을 제한한다
+function testRegex(regex: string, value: string): boolean {
+  try {
+    return runInNewContext(
+      'new RegExp(regex, "u").test(value)',
+      { regex, value },
+      { timeout: 100 },
+    ) as boolean;
+  } catch {
+    return false;
+  }
+}
+
+const unique = (v: string[]) => new Set(v).size === v.length;
+
+/** 유형·검증 규칙에 맞지 않으면 사유, 맞으면 null */
+function invalid(q: Question, value: unknown): string | null {
+  const v = (q.validation ?? {}) as Record<string, number | undefined> & {
+    regex?: string;
+    integer?: boolean;
+  };
+  const ids = new Set(q.options.map((o) => o.id));
+  const picked = z.array(z.string()).safeParse(value).data;
+  const isPick = !!picked && unique(picked) && picked.every((p) => ids.has(p));
+  switch (q.type) {
+    case 'SHORT_TEXT':
+    case 'LONG_TEXT':
+      if (typeof value !== 'string') return '글자를 입력해 주세요';
+      if (value.length < (v.minLength ?? 0)) return '글자 수가 모자랍니다';
+      if (value.length > (v.maxLength ?? 5000)) return '글자 수가 넘었습니다';
+      return !v.regex || testRegex(v.regex, value)
+        ? null
+        : '형식이 올바르지 않습니다';
+    case 'NUMBER':
+    case 'SCALE': {
+      if (typeof value !== 'number') return '숫자를 입력해 주세요';
+      const scale = q.type === 'SCALE';
+      if ((scale || v.integer) && !Number.isInteger(value)) {
+        return '정수를 입력해 주세요';
+      }
+      const min = v.min ?? (scale ? 1 : -Infinity);
+      const max = v.max ?? (scale ? 5 : Infinity);
+      return value < min || value > max ? '범위를 벗어났습니다' : null;
+    }
+    case 'DATE':
+      return z.iso.date().safeParse(value).success
+        ? null
+        : 'YYYY-MM-DD 형식이어야 합니다';
+    case 'TIME':
+      return z.iso.time({ precision: -1 }).safeParse(value).success
+        ? null
+        : 'HH:mm 형식이어야 합니다';
+    case 'SINGLE_CHOICE':
+    case 'DROPDOWN':
+      return ids.has(value as string) ? null : '없는 선택지입니다';
+    case 'MULTI_CHOICE':
+      if (!isPick) return '없거나 겹치는 선택지입니다';
+      return picked.length < (v.minSelect ?? 0) ||
+        picked.length > (v.maxSelect ?? Infinity)
+        ? '선택 개수가 범위를 벗어났습니다'
+        : null;
+    case 'RANKING':
+      return isPick && picked.length === ids.size
+        ? null
+        : '모든 선택지의 순위를 한 번씩 정해 주세요';
+    case 'GRID': {
+      const rows = new Set(q.rows.map((r) => r.id));
+      const cells = z.record(z.string(), z.string()).safeParse(value).data;
+      if (
+        !cells ||
+        !Object.entries(cells).every(([r, c]) => rows.has(r) && ids.has(c))
+      ) {
+        return '없는 행이나 열입니다';
+      }
+      return q.required && Object.keys(cells).length < rows.size
+        ? '모든 행에 답해 주세요'
+        : null;
+    }
+    case 'FILE':
+      // shortcut: 파일 업로드(#22)가 없어 받지 않는다. 필수 FILE 질문이 있는 폼은 제출할 수 없다
+      return '파일 응답은 아직 지원하지 않습니다';
+  }
+}
+
+/** 게시 버전에 대어 필수·분기·선택지를 확인하고, 저장할 답(보이는 질문의 답)만 돌려준다 */
+export function checkAnswers(
+  content: VersionContent,
+  answers: Answer[],
+): Answer[] {
+  const given = new Map(answers.map((a) => [a.questionId, a.value]));
+  const known = new Set(content.questions.map((q) => q.id));
+  const errors: { field: string; message: string }[] = [];
+  const fail = (questionId: number, message: string) =>
+    errors.push({ field: `answers.${questionId}`, message });
+  if (given.size !== answers.length) {
+    for (const [i, { questionId }] of answers.entries()) {
+      if (answers.findIndex((a) => a.questionId === questionId) !== i) {
+        fail(questionId, '같은 질문에 두 번 답했습니다');
+      }
+    }
+  }
+  for (const id of given.keys()) {
+    if (!known.has(id)) fail(id, '이 폼에 없는 질문입니다');
+  }
+  const saved: Answer[] = [];
+  for (const q of visibleQuestions(content, given)) {
+    const value = given.get(q.id);
+    if (isEmpty(value)) {
+      if (q.required) fail(q.id, '필수 질문입니다');
+      continue;
+    }
+    const reason = invalid(q, value);
+    if (reason) fail(q.id, reason);
+    else saved.push({ questionId: q.id, value: value! });
+  }
+  if (errors.length) {
+    throw new BadRequestException({
+      code: 'VALIDATION_FAILED',
+      message: '응답을 확인해 주세요',
+      details: errors,
+    });
+  }
+  return saved;
+}

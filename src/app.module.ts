@@ -10,6 +10,7 @@ import { envSchema } from './config/env.schema.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
+import { ResponsesModule } from './responses/responses.module.js';
 import { RosterModule } from './roster/roster.module.js';
 import { QuestionsModule } from './questions/questions.module.js';
 import { ApiExceptionFilter } from './http/api-exception.filter.js';
@@ -31,6 +32,7 @@ import { UsersModule } from './users/users.module.js';
     LogicModule,
     RosterModule,
     PublishingModule,
+    ResponsesModule,
   ],
   controllers: [AppController],
   providers: [

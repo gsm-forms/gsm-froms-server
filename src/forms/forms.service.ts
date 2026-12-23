@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Page } from '../http/page.js';
+import { FormResponse } from '../responses/form-response.entity.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
 import { loadContent } from './form-content.js';
@@ -61,8 +62,9 @@ export class FormsService {
       .offset((page - 1) * size) // ManyToOne 조인이라 skip/take의 DISTINCT 서브쿼리가 필요 없다
       .limit(size)
       .getManyAndCount();
+    const counts = await this.responseCounts(rows.map((m) => m.formId));
     return new Page(
-      rows.map((m) => toSummary(m.form, m.role)),
+      rows.map((m) => toSummary(m.form, m.role, counts.get(m.formId) ?? 0)),
       { page, size, totalCount },
     );
   }
@@ -121,8 +123,33 @@ export class FormsService {
 
   async remove(user: User, formId: number): Promise<void> {
     await this.access.require(formId, user, 'OWNER');
-    // shortcut: 응답 테이블이 아직 없어 HAS_RESPONSES(409)를 확인하지 못함, #15에서 응답 저장을 넣을 때 함께 막는다
-    await this.forms.delete({ id: formId });
+    await this.dataSource.transaction(async (tx) => {
+      // 제출(공유 잠금)이 끝난 뒤에 응답 수를 확인한다
+      await tx.findOne(Form, {
+        where: { id: formId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (await tx.existsBy(FormResponse, { formId })) {
+        throw new ConflictException({
+          code: 'HAS_RESPONSES',
+          message: '응답이 있는 폼은 삭제할 수 없습니다. 대신 보관해 주세요',
+        });
+      }
+      await tx.delete(Form, { id: formId });
+    });
+  }
+
+  private async responseCounts(formIds: number[]) {
+    if (!formIds.length) return new Map<number, number>();
+    const rows = await this.dataSource
+      .getRepository(FormResponse)
+      .createQueryBuilder('r')
+      .select('r.formId', 'formId')
+      .addSelect('COUNT(*)', 'count')
+      .where('r.formId IN (:...formIds)', { formIds })
+      .groupBy('r.formId')
+      .getRawMany<{ formId: number; count: string }>();
+    return new Map(rows.map((r) => [r.formId, Number(r.count)]));
   }
 
   /** 폼과 섹션·질문을 한 트랜잭션(REPEATABLE READ 스냅샷)에서 읽어 본문과 ETag가 같은 시점이 되게 한다 */
