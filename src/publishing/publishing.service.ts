@@ -17,6 +17,8 @@ import { loadContent } from '../forms/form-content.js';
 import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
+import { FormResponse } from '../responses/form-response.entity.js';
+import { FormSubmission } from '../responses/form-submission.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -114,6 +116,7 @@ export class PublishingService {
         form.anonymity,
         next.anonymity,
         await tx.existsBy(FormVersion, { formId }),
+        await tx.existsBy(FormResponse, { formId }),
       );
       await tx.update(Form, formId, {
         ...dto,
@@ -148,13 +151,20 @@ export class PublishingService {
       const before =
         current?.studentIds ?? (await this.targets(tx, { type: 'ALL' }));
       const [was, will] = [new Set(before), new Set(after)];
+      // 익명 비연결 폼은 대상을 좁혀 보며 누가 냈는지 알아낼 수 있어 세지 않는다
+      const form = await tx.findOneByOrFail(Form, { id: formId });
+      const submitted =
+        form.anonymity === 'UNLINKED'
+          ? null
+          : await this.submittedStudentIds(tx, formId);
       return {
         before: before.length,
         after: after.length,
         added: after.filter((id) => !was.has(id)).length,
         removed: before.filter((id) => !will.has(id)).length,
-        // shortcut: 응답 테이블이 아직 없어 0. #15에서 제출자 중 빠지는 수를 센다
-        alreadySubmittedRemoved: 0,
+        alreadySubmittedRemoved:
+          submitted &&
+          submitted.filter((id) => was.has(id) && !will.has(id)).length,
       };
     });
   }
@@ -192,11 +202,20 @@ export class PublishingService {
       where: { formId },
       order: { version: 'DESC' },
     });
+    const counts = await this.dataSource
+      .getRepository(FormResponse)
+      .createQueryBuilder('r')
+      .select('r.version', 'version')
+      .addSelect('COUNT(*)', 'count')
+      .where('r.formId = :formId', { formId })
+      .groupBy('r.version')
+      .getRawMany<{ version: number; count: string }>();
+    const countOf = new Map(counts.map((c) => [c.version, Number(c.count)]));
     return rows.map(({ version, publishedAt, publishedBy }) => ({
       version,
       publishedAt,
       publishedBy,
-      responseCount: 0, // shortcut: 응답은 #15에서 센다
+      responseCount: countOf.get(version) ?? 0,
     }));
   }
 
@@ -273,6 +292,25 @@ export class PublishingService {
       questions: questions.map(toQuestion),
       logic: rules.map(toRule),
     };
+  }
+
+  /** 제출한 학생의 roster id. 응답 자격 확인과 같이 학번+이름으로 잇는다 */
+  private async submittedStudentIds(
+    tx: EntityManager,
+    formId: number,
+  ): Promise<number[]> {
+    const rows = await tx
+      .createQueryBuilder(FormSubmission, 's')
+      .innerJoin('s.user', 'u')
+      .innerJoin(
+        RosterStudent,
+        'r',
+        'r.studentNumber = u.studentNumber AND r.name = u.name AND r.active = true',
+      )
+      .select('r.id', 'id')
+      .where('s.formId = :formId', { formId })
+      .getRawMany<{ id: number }>();
+    return rows.map((r) => r.id);
   }
 
   /** 조건에 맞는 재학생의 roster id. 명단을 한 번도 받지 못했으면 409 */

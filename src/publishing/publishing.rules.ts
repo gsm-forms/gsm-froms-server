@@ -88,17 +88,22 @@ export function transition(
   return { status, openAt };
 }
 
-/** 게시한 적이 있으면 덜 익명인 쪽으로 바꿀 수 없다 */
+/**
+ * 게시한 적이 있으면 덜 익명인 쪽으로 바꿀 수 없다. 응답이 없어도 마찬가지다(화면에서 익명이라 보고 쓰는 중일 수 있다).
+ * 응답이 있으면 UNLINKED로도 바꿀 수 없다(이미 저장한 응답에는 응답자가 남아 있다)
+ */
 export function assertAnonymityKept(
   before: Form['anonymity'],
   after: Form['anonymity'],
   published: boolean,
+  hasResponses: boolean,
 ) {
-  // shortcut: 응답 테이블이 아직 없어 게시 여부로 막는다. #15에서 '응답이 있을 때'로 바꾼다
+  const locked = (message: string) =>
+    new ConflictException({ code: 'ANONYMITY_LOCKED', message });
   if (published && ANONYMITIES.indexOf(after) < ANONYMITIES.indexOf(before)) {
-    throw new ConflictException({
-      code: 'ANONYMITY_LOCKED',
-      message: '게시한 뒤에는 익명성을 낮출 수 없습니다',
-    });
+    throw locked('게시한 뒤에는 익명성을 낮출 수 없습니다');
+  }
+  if (hasResponses && after === 'UNLINKED' && before !== 'UNLINKED') {
+    throw locked('응답을 받은 뒤에는 익명 비연결로 바꿀 수 없습니다');
   }
 }

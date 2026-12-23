@@ -34,13 +34,16 @@ export const toDetail = (
   role,
 });
 
-// 응답 수는 #15 전까지 0
-export const toSummary = (form: Form, role: FormRole) => ({
+export const toSummary = (
+  form: Form,
+  role: FormRole,
+  responseCount: number,
+) => ({
   id: form.id,
   title: form.title,
   status: form.status,
   role,
-  responseCount: 0,
+  responseCount,
   openAt: form.openAt,
   closeAt: form.closeAt,
   updatedAt: form.updatedAt,
