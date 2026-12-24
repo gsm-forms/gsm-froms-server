@@ -1,0 +1,115 @@
+import { ConflictException } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { Form } from '../forms/form.entity.js';
+import { Question, type QuestionType } from '../questions/question.entity.js';
+import {
+  type Answer,
+  FormResponse,
+} from '../responses/form-response.entity.js';
+import { OptionCapacity } from './option-capacity.entity.js';
+
+// 좌석을 따로 저장하지 않는다. 선택지를 고른 응답을 제출 순으로 세워 앞에서 capacity명이 확정, 나머지가 대기다.
+// 그래서 응답이 빠지거나 정원이 늘면 다음 대기자가 저절로 확정된다
+
+const LIMITABLE: QuestionType[] = ['SINGLE_CHOICE', 'MULTI_CHOICE', 'DROPDOWN'];
+
+type Option = Pick<OptionCapacity, 'questionId' | 'optionId'>;
+/** responseIds: 이 선택지를 고른 응답들, 제출 순 */
+export type OptionSeats = OptionCapacity & { responseIds: string[] };
+
+/** 정원을 둘 수 있는 선택지면 그 질문 */
+export const limitableQuestion = <
+  Q extends Pick<Question, 'id' | 'type' | 'options'>,
+>(
+  questions: Q[],
+  optionId: string,
+) =>
+  questions.find(
+    (q) =>
+      LIMITABLE.includes(q.type) && q.options?.some((o) => o.id === optionId),
+  );
+
+const picked = (answers: Answer[], { questionId, optionId }: Option) =>
+  answers.some(
+    (a) =>
+      a.questionId === questionId &&
+      (Array.isArray(a.value)
+        ? a.value.includes(optionId)
+        : a.value === optionId),
+  );
+
+// shortcut: 지금 유형으로만 판단한다. RANKING으로 받은 답이 있는 질문을 MULTI_CHOICE로 바꾸면 그 답도 세므로, 문제가 되면 응답 버전의 유형을 본다
+export const pickers = (
+  responses: Pick<FormResponse, 'id' | 'answers'>[],
+  option: Option,
+) => responses.filter((r) => picked(r.answers, option)).map((r) => r.id);
+
+/** 이 응답의 자리. 고르지 않았으면 null, waitingNumber는 1부터 */
+export function seatOf(
+  { capacity, responseIds }: Pick<OptionSeats, 'capacity' | 'responseIds'>,
+  responseId: string | undefined,
+) {
+  const at = responseId ? responseIds.indexOf(responseId) : -1;
+  if (at < 0) return null;
+  return at < capacity
+    ? { status: 'CONFIRMED' as const, waitingNumber: null }
+    : { status: 'WAITING' as const, waitingNumber: at - capacity + 1 };
+}
+
+// shortcut: 답이 JSON이라 전부 읽어 센다. 1인 1응답이라 전교생 수가 상한이고, 그보다 커지면 좌석 테이블로 옮긴다
+export const responsesInOrder = (tx: EntityManager, formId: number) =>
+  tx.find(FormResponse, {
+    select: { id: true, answers: true },
+    where: { formId },
+    order: { submittedAt: 'ASC', id: 'ASC' },
+  });
+
+/** 지금 적용되는 정원들. 익명 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */
+export async function loadSeats(
+  tx: EntityManager,
+  formId: number,
+): Promise<OptionSeats[]> {
+  const rows = await tx.find(OptionCapacity, {
+    where: { formId },
+    order: { questionId: 'ASC', optionId: 'ASC' },
+  });
+  if (!rows.length) return [];
+  if (!(await tx.existsBy(Form, { id: formId, anonymity: 'NAMED' }))) return [];
+  const questions = await tx.findBy(Question, { formId });
+  const responses = await responsesInOrder(tx, formId);
+  return rows
+    .filter((c) => limitableQuestion(questions, c.optionId))
+    .map((c) => Object.assign(c, { responseIds: pickers(responses, c) }));
+}
+
+/**
+ * 폼의 정원 행을 잠근다. 정원이 있는 폼의 제출은 한 줄로 선다.
+ * 트랜잭션의 첫 일반 SELECT보다 먼저 불러야 앞사람의 응답이 보인다 (REPEATABLE READ)
+ */
+export const lockCapacities = (tx: EntityManager, formId: number) =>
+  tx.find(OptionCapacity, {
+    where: { formId },
+    lock: { mode: 'pessimistic_write' },
+  });
+
+/** 대기열을 끈 선택지가 다 찼으면 409. lockCapacities로 잠근 뒤에 부른다 */
+export async function assertSeats(
+  tx: EntityManager,
+  formId: number,
+  answers: Answer[],
+) {
+  const full = (await loadSeats(tx, formId)).filter(
+    (c) =>
+      !c.waitlist && picked(answers, c) && c.responseIds.length >= c.capacity,
+  );
+  if (full.length) {
+    throw new ConflictException({
+      code: 'NO_CAPACITY',
+      message: '정원이 찼어요',
+      details: full.map((c) => ({
+        field: `answers.${c.questionId}`,
+        message: '정원이 찼어요',
+      })),
+    });
+  }
+}

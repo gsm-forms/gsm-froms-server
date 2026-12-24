@@ -5,5 +5,6 @@ import { ResponsesService } from './responses.service.js';
 @Module({
   controllers: [ResponsesController],
   providers: [ResponsesService],
+  exports: [ResponsesService],
 })
 export class ResponsesModule {}

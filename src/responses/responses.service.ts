@@ -7,6 +7,12 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
+import {
+  assertSeats,
+  loadSeats,
+  lockCapacities,
+  seatOf,
+} from '../capacity/seats.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
@@ -64,7 +70,20 @@ export class ResponsesService {
     });
   }
 
+  /** 제출하고, 정원이 있는 선택지를 골랐으면 확정·대기 상태를 붙여 돌려준다 */
   async submit(user: User, formId: number, key: string, dto: Submit) {
+    const receipt = await this.save(user, formId, key, dto);
+    const seats = await loadSeats(this.dataSource.manager, formId);
+    return {
+      ...receipt,
+      seats: seats.flatMap((c) => {
+        const seat = seatOf(c, receipt.responseId);
+        return seat ? [{ optionId: c.optionId, ...seat }] : [];
+      }),
+    };
+  }
+
+  private async save(user: User, formId: number, key: string, dto: Submit) {
     const id = sha256(`${formId}:${user.id}:${key.toLowerCase()}`);
     const requestHash = sha256(JSON.stringify(dto));
     // 같은 키의 재시도는 그 사이 마감됐어도 처음 결과를 돌려준다
@@ -89,6 +108,7 @@ export class ResponsesService {
           where: { id: formId },
           lock: { mode: 'pessimistic_read' },
         });
+        await lockCapacities(tx, formId);
         const { content, version } = await this.open(tx, user, form);
         // 낸 사람에게는 버전·답 오류보다 먼저 알린다
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
@@ -101,6 +121,7 @@ export class ResponsesService {
           });
         }
         const answers = checkAnswers(content, dto.answers);
+        await assertSeats(tx, formId, answers);
         await tx.insert(FormSubmission, { formId, userId: user.id });
         const response = tx.create(FormResponse, {
           id,
@@ -128,7 +149,7 @@ export class ResponsesService {
   }
 
   /** 지금 이 사용자가 응답할 수 있는 폼인지 확인하고 최신 게시 버전을 돌려준다 */
-  private async open(tx: EntityManager, user: User, form: Form | null) {
+  async open(tx: EntityManager, user: User, form: Form | null) {
     if (!form) throw formNotFound();
     const latest = await tx.findOne(FormVersion, {
       where: { formId: form.id },

@@ -11,6 +11,7 @@ import { Interval } from '@nestjs/schedule';
 import { isDeepStrictEqual } from 'node:util';
 import QRCode from 'qrcode';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
+import { loadSeats } from '../capacity/seats.js';
 import type { Env } from '../config/env.schema.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
@@ -118,6 +119,13 @@ export class PublishingService {
         await tx.existsBy(FormVersion, { formId }),
         await tx.existsBy(FormResponse, { formId }),
       );
+      // 정원은 실명 폼에만 적용되므로, 익명으로 바꿔 정원이 조용히 풀리지 않게 한다
+      if (next.anonymity !== 'NAMED' && (await loadSeats(tx, formId)).length) {
+        throw new ConflictException({
+          code: 'ANONYMITY_LOCKED',
+          message: '정원이 있는 폼은 익명으로 바꿀 수 없습니다',
+        });
+      }
       await tx.update(Form, formId, {
         ...dto,
         revision: () => 'revision + 1',
