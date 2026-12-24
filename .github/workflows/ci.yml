@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-      # shortcut: 연달아 머지하거나 과거 실행을 다시 돌리면 늦게 끝난 쪽이 latest가 된다. 자동 배포를 붙일 때는 SHA 태그를 배포한다
+      # shortcut: 연달아 머지하거나 과거 실행을 다시 돌리면 늦게 끝난 쪽이 latest가 된다. 배포 job은 SHA 태그를 쓴다
       - if: github.event_name == 'push'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -70,3 +70,31 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
+
+  deploy:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SERVER: ubuntu@${{ secrets.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; echo "$SSH_KEY" > ~/.ssh/id_ed25519)
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host *\n  Port %s\n' "$PORT" > ~/.ssh/config
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scp docker-compose.prod.yml "$SERVER:gsm-forms/"
+          echo "$TOKEN" | ssh "$SERVER" "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin"
+          ssh "$SERVER" "trap 'docker logout ghcr.io' EXIT; cd gsm-forms && IMAGE_TAG=$GITHUB_SHA docker compose --env-file .env.production -f docker-compose.prod.yml up -d --wait --wait-timeout 300"

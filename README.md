@@ -30,13 +30,10 @@ docker compose exec mysql mysql -u gsm -p -e "ALTER USER CURRENT_USER() IDENTIFI
 
 ## 배포
 
-main에 머지되면 CI 통과 후 `ghcr.io/gsm-forms/gsm-froms-server`에 `latest`와 커밋 SHA 태그로 이미지가 올라갑니다 (linux/amd64).
+main에 머지되면 CI 통과 후 `ghcr.io/gsm-forms/gsm-froms-server`에 이미지가 올라가고, `deploy` job이 [docker-compose.prod.yml](docker-compose.prod.yml)을 서버의 `~/gsm-forms`에 복사해 그 커밋의 이미지를 띄웁니다. 시작할 때 마이그레이션이 적용되므로 인스턴스는 하나만 띄웁니다.
 
-```bash
-docker run -d --env-file .env.production -p 3000:3000 -v uploads:/app/uploads ghcr.io/gsm-forms/gsm-froms-server:latest
-```
-
-환경 변수는 [.env.example](.env.example)을 참고합니다. `TOKEN_ENCRYPTION_KEY`는 새로 만들고, `STORAGE_DIR`은 넣지 않습니다(이미지 기본값 `/app/uploads`). `DB_HOST`는 컨테이너에서 접속할 수 있는 주소로 바꿉니다(`127.0.0.1`은 컨테이너 자신입니다). 패키지가 비공개면 받기 전에 `read:packages` 권한 토큰으로 `docker login ghcr.io`를 합니다. 시작할 때 마이그레이션이 적용되므로 인스턴스는 하나만 띄웁니다.
+- GitHub 시크릿: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`
+- 서버: Docker와 `~/gsm-forms/.env.production`. 항목은 [.env.example](.env.example)을 참고합니다. `TOKEN_ENCRYPTION_KEY`는 새로 만들고, `STORAGE_DIR`은 넣지 않으며, `DB_HOST=mysql`, `DB_PORT=3306`, `PORT=3000`을 씁니다.
 
 ## 구조
 
