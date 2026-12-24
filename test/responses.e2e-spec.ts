@@ -10,6 +10,7 @@ import { Session } from './../src/auth/session.entity.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
+import { ResponsesService } from './../src/responses/responses.service.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { setupApp } from './../src/setup-app.js';
@@ -220,5 +221,135 @@ describe('Responses (e2e)', () => {
     expect(res.body.error.code).toBe('NOT_ELIGIBLE');
     await status(formId, { action: 'PAUSE' }).expect(200);
     await call('get', `/forms/${formId}/respond`).expect(423);
+  });
+
+  it('임시 저장은 버전이 맞아야 하고, 제출하면 사라진다', async () => {
+    const { formId, body } = await publish();
+    const path = `/forms/${formId}/respond/draft`;
+    const save = (baseDraftVersion: number) =>
+      call('put', path).send({ answers: body.answers, baseDraftVersion });
+    await call('get', path).expect(404);
+    // 동시에 처음 저장하면 하나만 성공한다
+    const [a, b] = await Promise.all([save(0), save(0)]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
+    const first: number = (a.status === 200 ? a : b).body.data.draftVersion;
+    await save(first).expect(200);
+    const stale = await save(first).expect(409);
+    expect(stale.body.error.code).toBe('DRAFT_CONFLICT');
+    const found = await call('get', path).expect(200);
+    expect(found.body.data).toMatchObject({
+      answers: body.answers,
+      draftVersion: first + 1,
+    });
+
+    // 14일이 지난 것은 없는 것으로 보고 새로 저장할 수 있다
+    await db.query('UPDATE form_drafts SET savedAt = ? WHERE formId = ?', [
+      new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
+      formId,
+    ]);
+    await call('get', path).expect(404);
+    await save(first + 1).expect(409);
+    // 새로 만든 임시 저장을 오래된 탭의 버전으로 덮어쓸 수 없다
+    await save(0).expect(200);
+    await save(first).expect(409);
+    await save(first + 1).expect(409);
+
+    // 정리 작업은 만료된 것만 지운다
+    const other = await publish();
+    await call('put', `/forms/${other.formId}/respond/draft`)
+      .send({ answers: other.body.answers, baseDraftVersion: 0 })
+      .expect(200);
+    await db.query('UPDATE form_drafts SET savedAt = ? WHERE formId = ?', [
+      new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
+      other.formId,
+    ]);
+    await app.get(ResponsesService).deleteExpiredDrafts();
+    const left = await db.query(
+      'SELECT formId FROM form_drafts WHERE formId IN (?, ?)',
+      [formId, other.formId],
+    );
+    expect(left).toEqual([{ formId }]);
+
+    await submit(formId, randomUUID(), body).expect(201);
+    await call('get', path).expect(404);
+    await save(0).expect(409);
+  });
+
+  it('내 제출을 조회·수정·취소한다', async () => {
+    const { formId, body } = await publish({ allowEdit: true });
+    const path = `/forms/${formId}/responses/me`;
+    await call('get', path).expect(404);
+    const key = randomUUID();
+    const receipt = await submit(formId, key, body).expect(201);
+    const { responseId } = receipt.body.data;
+    const answers = [{ ...body.answers[0], value: '고친 답' }];
+    await call('put', path).send({ answers }).expect(200);
+    const mine = await call('get', path).expect(200);
+    expect(mine.body.data).toMatchObject({
+      responseId,
+      answers,
+      history: [{ answers: body.answers }],
+    });
+    const list = await call('get', '/responses/me?size=100').expect(200);
+    expect(list.body.data).toContainEqual(
+      expect.objectContaining({
+        responseId,
+        formId,
+        formTitle: '게시 폼',
+        status: 'PUBLISHED',
+      }),
+    );
+
+    await call('delete', path).expect(204);
+    await call('get', path).expect(404);
+    await call('delete', path).expect(404);
+    // 늦게 온 같은 키의 재시도가 취소한 제출을 되살리지 않는다
+    const late = await submit(formId, key, body).expect(409);
+    expect(late.body.error.code).toBe('RESPONSE_CANCELED');
+    await submit(formId, randomUUID(), body).expect(201);
+    await status(formId, { action: 'CLOSE' }).expect(200);
+    await call('put', path).send({ answers }).expect(410);
+    await call('delete', path).expect(410);
+    await call('get', path).expect(200);
+  });
+
+  it('수정을 허용하지 않거나 익명 비연결이면 고칠 수 없다', async () => {
+    const locked = await publish();
+    await submit(locked.formId, randomUUID(), locked.body).expect(201);
+    const denied = await call('put', `/forms/${locked.formId}/responses/me`)
+      .send({ answers: locked.body.answers })
+      .expect(403);
+    expect(denied.body.error.code).toBe('EDIT_NOT_ALLOWED');
+
+    const anon = await publish({ anonymity: 'UNLINKED', allowEdit: true });
+    await submit(anon.formId, randomUUID(), anon.body).expect(201);
+    const path = `/forms/${anon.formId}/responses/me`;
+    await call('get', path).expect(404);
+    await call('put', path).send({ answers: anon.body.answers }).expect(403);
+    await call('delete', path).expect(403);
+    await status(anon.formId, { action: 'CLOSE' }).expect(200);
+    await call('delete', path).expect(410);
+  });
+
+  it('다시 게시한 폼은 최신 버전으로 수정한다', async () => {
+    const { formId, body } = await publish({ allowEdit: true });
+    await submit(formId, randomUUID(), body).expect(201);
+    await status(formId, { action: 'PAUSE' }).expect(200);
+    await addQuestion(formId, '새 질문');
+    await status(formId, { action: 'RESUME' }).expect(200);
+    const form = await call('get', `/forms/${formId}/respond`).expect(200);
+    const answers = form.body.data.questions.map((q: { id: number }) => ({
+      questionId: q.id,
+      value: '새 답',
+    }));
+    expect(answers).toHaveLength(2);
+    const edited = await call('put', `/forms/${formId}/responses/me`)
+      .send({ answers })
+      .expect(200);
+    expect(edited.body.data).toMatchObject({
+      version: 2,
+      answers,
+      history: [{ version: 1, answers: body.answers }],
+    });
   });
 });
