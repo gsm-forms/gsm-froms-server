@@ -2,7 +2,8 @@ import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { User } from '../users/user.entity.js';
 
-// 행이 없는 응답은 PENDING_REVIEW. WAITLISTED는 #27, CANCELED는 #20이 쓴다
+// 저장하는 값은 APPROVED·REJECTED뿐이다. 행이 없는 응답은 PENDING_REVIEW이거나 정원 대기(WAITLISTED),
+// 취소한 신청(CANCELED)은 canceled_responses에 있다
 export const APPLICATION_STATUSES = [
   'PENDING_REVIEW',
   'APPROVED',
