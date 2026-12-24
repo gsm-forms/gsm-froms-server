@@ -1,0 +1,37 @@
+# 서버의 ~/gsm-forms 에서 실행한다. 배포 job이 복사하며, 비밀 값은 서버의 .env.production에만 둔다
+services:
+  app:
+    image: ghcr.io/gsm-forms/gsm-froms-server:${IMAGE_TAG:?배포할 커밋 SHA}
+    env_file: .env.production
+    ports:
+      - '3000:3000'
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/v1').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:?.env.production 필요}
+      MYSQL_USER: ${DB_USER:?.env.production 필요}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?.env.production 필요}
+      MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+    command: --default-time-zone=+00:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 3s
+      retries: 60
+
+volumes:
+  uploads:
+  mysql-data:
