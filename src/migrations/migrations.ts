@@ -12,9 +12,10 @@ import { DiscordLinks1798100000000 } from './1798100000000-DiscordLinks.js';
 import { Applications1798108476193 } from './1798108476193-Applications.js';
 import { Notifications1798108505802 } from './1798108505802-Notifications.js';
 import { FormInvitations1798108533389 } from './1798108533389-FormInvitations.js';
+import { Templates1798108534238 } from './1798108534238-Templates.js';
 import { Drafts1798108541453 } from './1798108541453-Drafts.js';
 import { FormReports1798108556892 } from './1798108556892-FormReports.js';
-import { Templates1798108534238 } from './1798108534238-Templates.js';
+import { Reminders1798108630493 } from './1798108630493-Reminders.js';
 import { Files1798108706901 } from './1798108706901-Files.js';
 import { ResultExports1798108983125 } from './1798108983125-ResultExports.js';
 import { OptionCapacities1798200000000 } from './1798200000000-OptionCapacities.js';
@@ -35,9 +36,10 @@ export const migrations = [
   Applications1798108476193,
   Notifications1798108505802,
   FormInvitations1798108533389,
+  Templates1798108534238,
   Drafts1798108541453,
   FormReports1798108556892,
-  Templates1798108534238,
+  Reminders1798108630493,
   Files1798108706901,
   ResultExports1798108983125,
   OptionCapacities1798200000000,

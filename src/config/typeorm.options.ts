@@ -25,6 +25,9 @@ import { FormInvitation } from '../collaborators/form-invitation.entity.js';
 import { ResultExport } from '../results/result-export.entity.js';
 import { NotificationSetting } from '../notifications/notification-setting.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
+import { ReminderCampaign } from '../reminders/reminder-campaign.entity.js';
+import { ReminderRecipient } from '../reminders/reminder-recipient.entity.js';
+import { ReminderSchedule } from '../reminders/reminder-schedule.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
@@ -71,6 +74,9 @@ export const typeOrmOptions = (env: DbEnv) =>
       ResultExport,
       Notification,
       NotificationSetting,
+      ReminderCampaign,
+      ReminderRecipient,
+      ReminderSchedule,
       StoredFile,
       FormReport,
       Template,

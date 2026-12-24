@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
 import {
   ANONYMITIES,
   type Form,
@@ -42,6 +47,15 @@ export function effectiveStatus(
   if (status === 'SCHEDULED' && openAt && openAt <= now) return 'PUBLISHED';
   return status;
 }
+
+export const isClosed = (status: FormStatus) =>
+  status === 'CLOSED' || status === 'ARCHIVED';
+
+export const formClosed = () =>
+  new HttpException(
+    { code: 'FORM_CLOSED', message: '마감된 폼입니다' },
+    HttpStatus.GONE,
+  );
 
 export function checkPeriod({ openAt, closeAt, editUntil }: Period) {
   if (openAt && closeAt && closeAt <= openAt) {

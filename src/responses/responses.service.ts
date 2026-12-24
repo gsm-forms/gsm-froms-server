@@ -2,7 +2,6 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -30,7 +29,11 @@ import {
   FormVersion,
   type VersionContent,
 } from '../publishing/form-version.entity.js';
-import { effectiveStatus } from '../publishing/publishing.rules.js';
+import {
+  effectiveStatus,
+  formClosed,
+  isClosed,
+} from '../publishing/publishing.rules.js';
 import { isTargeted } from '../publishing/targeted.js';
 import { Page } from '../http/page.js';
 import { User } from '../users/user.entity.js';
@@ -71,12 +74,6 @@ const draftConflict = () =>
     code: 'DRAFT_CONFLICT',
     message: '다른 곳에서 먼저 저장했습니다. 새로 불러온 뒤 다시 저장해 주세요',
   });
-
-const formClosed = () =>
-  new HttpException(
-    { code: 'FORM_CLOSED', message: '마감된 폼입니다' },
-    HttpStatus.GONE,
-  );
 
 const responseNotFound = () => new NotFoundException('제출한 응답이 없습니다');
 
@@ -348,7 +345,7 @@ export class ResponsesService {
       await this.lockUser(tx, user);
       if (!form) throw formNotFound();
       const status = effectiveStatus(form, new Date());
-      if (status === 'CLOSED' || status === 'ARCHIVED') throw formClosed();
+      if (isClosed(status)) throw formClosed();
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
       await tx.insert(CanceledResponse, { id: mine.id, formId });
@@ -422,9 +419,7 @@ export class ResponsesService {
     const status = effectiveStatus(form, new Date());
     // 게시한 적 없는 폼은 있는지도 알려주지 않는다
     if (!latest || status === 'DRAFT') throw formNotFound();
-    if (status === 'CLOSED' || status === 'ARCHIVED') {
-      throw formClosed();
-    }
+    if (isClosed(status)) throw formClosed();
     if (status !== 'PUBLISHED') {
       throw new HttpException(
         { code: 'FORM_NOT_OPEN', message: '아직 응답을 받지 않는 폼입니다' },

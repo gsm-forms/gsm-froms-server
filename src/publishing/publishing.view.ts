@@ -22,3 +22,6 @@ export const toSettings = (f: SettingsColumns) => ({
   resultVisibility: f.resultVisibility,
   resultPublishAt: f.resultPublishAt,
 });
+
+export const respondUrl = (frontendUrl: string, formId: number) =>
+  new URL(`/forms/${formId}/respond`, frontendUrl).href;

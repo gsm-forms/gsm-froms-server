@@ -124,4 +124,63 @@ describe('DiscordService', () => {
       dmEnabled: false,
     });
   });
+
+  it('DM 채널을 연 뒤 멘션 없이 보낸다', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ id: '77' }));
+    await expect(service().sendDm('123', '안녕')).resolves.toBe('SENT');
+    expect(fetchMock.mock.calls).toMatchObject([
+      [
+        'https://discord.com/api/v10/users/@me/channels',
+        { body: JSON.stringify({ recipient_id: '123' }) },
+      ],
+      [
+        'https://discord.com/api/v10/channels/77/messages',
+        {
+          body: JSON.stringify({
+            content: '안녕',
+            allowed_mentions: { parse: [] },
+          }),
+        },
+      ],
+    ]);
+  });
+
+  it.each<[string, () => Response, unknown]>([
+    [
+      'DM 차단',
+      () => Response.json({ code: 50007 }, { status: 403 }),
+      'DM_BLOCKED',
+    ],
+    ['서버 오류', () => new Response('oops', { status: 500 }), 'SEND_FAILED'],
+    [
+      '호출 한도',
+      () => Response.json({ retry_after: 90.5 }, { status: 429 }),
+      { retryAfter: 90.5 },
+    ],
+    [
+      'JSON이 아닌 호출 한도',
+      () =>
+        new Response('limited', {
+          status: 429,
+          headers: { 'retry-after': '120' },
+        }),
+      { retryAfter: 120 },
+    ],
+  ])('DM %s', async (_, reply, expected) => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ id: '77' }))
+      .mockResolvedValueOnce(reply());
+    await expect(service().sendDm('123', '안녕')).resolves.toEqual(expected);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('DM 연결 실패는 다시 보내지 않고, 토큰이 없으면 부르지 않는다', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(service().sendDm('123', '안녕')).resolves.toBe('SEND_FAILED');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await expect(
+      service({ ...env, DISCORD_BOT_TOKEN: '' }).sendDm('123', '안녕'),
+    ).resolves.toBe('SEND_FAILED');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });

@@ -16,6 +16,7 @@ import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { ResponsesModule } from './responses/responses.module.js';
 import { ResultsModule } from './results/results.module.js';
@@ -51,6 +52,7 @@ import { UsersModule } from './users/users.module.js';
     TemplatesModule,
     FilesModule,
     CapacityModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [
