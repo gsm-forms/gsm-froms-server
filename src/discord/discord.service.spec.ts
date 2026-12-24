@@ -3,6 +3,7 @@ import type { Lock, Locks } from '@nestjs/locks';
 import type { Repository } from 'typeorm';
 import type { OidcState } from '../auth/oidc-state.entity.js';
 import type { Env } from '../config/env.schema.js';
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import type { User } from '../users/user.entity.js';
 import type { DiscordLink } from './discord-link.entity.js';
 import { DiscordService } from './discord.service.js';
@@ -41,6 +42,9 @@ describe('DiscordService', () => {
       {
         get: (key: string) => values[key],
       } as unknown as ConfigService<Env, true>,
+      {
+        settings: async () => ({ inApp: true, discordDm: false }),
+      } as unknown as NotificationsService,
     );
   const duplicate = Object.assign(new Error(), { code: 'ER_DUP_ENTRY' });
 
@@ -117,6 +121,7 @@ describe('DiscordService', () => {
     await expect(service().status(1)).resolves.toMatchObject({
       linked: true,
       inGuild: null,
+      dmEnabled: false,
     });
   });
 });
