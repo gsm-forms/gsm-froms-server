@@ -18,7 +18,7 @@ import {
   limitableQuestion,
   loadSeats,
   pickers,
-  responsesInOrder,
+  loadResponses,
   seatOf,
 } from './seats.js';
 
@@ -83,7 +83,7 @@ export class CapacityService {
       }
       const row = { formId, optionId, questionId: question.id, ...dto };
       const before = await tx.findOneBy(OptionCapacity, { formId, optionId });
-      const count = pickers(await responsesInOrder(tx, formId), row).length;
+      const count = pickers(await loadResponses(tx, formId), row).length;
       // 이미 확정된 사람이 대기로 밀리면 안 된다. 처음 설정할 때는 고른 사람 모두가 확정 상태다
       if (dto.capacity < Math.min(count, before?.capacity ?? count)) {
         throw new ConflictException({

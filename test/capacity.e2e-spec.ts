@@ -60,7 +60,7 @@ describe('Capacity (e2e)', () => {
   });
 
   const call = (
-    method: 'get' | 'post' | 'put' | 'patch',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     i = 0,
   ) =>
@@ -94,6 +94,7 @@ describe('Capacity (e2e)', () => {
     const res = await call('get', `/forms/${formId}/respond`).expect(200);
     const [question] = res.body.data.questions;
     const optionId: string = question.options[0].id;
+    const otherId: string = question.options[1].id;
     const submit = (i: number) =>
       call('post', `/forms/${formId}/responses`, i)
         .set('Idempotency-Key', randomUUID())
@@ -118,8 +119,14 @@ describe('Capacity (e2e)', () => {
         .set('If-Match', headers.etag)
         .send(body);
     };
+    const mine = (method: 'put' | 'delete', i: number, value?: string) =>
+      call(method, `/forms/${formId}/responses/me`, i).send(
+        value && { answers: [{ questionId: question.id, value }] },
+      );
     return {
       optionId,
+      otherId,
+      mine,
       questionId: question.id as number,
       submit,
       setCapacity,
@@ -159,6 +166,42 @@ describe('Capacity (e2e)', () => {
       .sort((a, b) => a - b);
     expect(numbers).toEqual(Array.from({ length: 95 }, (_, i) => i + 1));
   }, 60_000);
+
+  it('수정은 정원을 넘지 못하고, 취소하면 다음 대기자가 확정된다', async () => {
+    const closed = await publish();
+    await closed.patch('/settings', { allowEdit: true }).then((r) => {
+      expect(r.status).toBe(200);
+    });
+    await closed.setCapacity({ capacity: 1, waitlist: false }).expect(200);
+    await closed.submit(1).expect(201);
+    await call('post', `/forms/${formIds.at(-1)}/responses`, 2)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        version: 1,
+        answers: [{ questionId: closed.questionId, value: closed.otherId }],
+      })
+      .expect(201);
+    const full = await closed.mine('put', 2, closed.optionId).expect(409);
+    expect(full.body.error.code).toBe('NO_CAPACITY');
+    await closed.mine('put', 1, closed.optionId).expect(200);
+    await closed.mine('delete', 1).expect(204);
+    await closed.mine('put', 2, closed.optionId).expect(200);
+
+    const open = await publish();
+    await open.patch('/settings', { allowEdit: true });
+    await open.setCapacity({ capacity: 1 }).expect(200);
+    await open.submit(1).expect(201);
+    await open.submit(2).expect(201);
+    // 다른 선택지로 갔다가 돌아오면 대기 줄 뒤에 선다
+    await open.mine('put', 1, open.otherId).expect(200);
+    await open.mine('put', 1, open.optionId).expect(200);
+    expect((await open.view(1))[0].mine).toEqual({
+      status: 'WAITING',
+      waitingNumber: 1,
+    });
+    await open.mine('delete', 2).expect(204);
+    expect((await open.view(1))[0].mine.status).toBe('CONFIRMED');
+  });
 
   it('유형을 바꾼 선택지의 정원은 적용하지 않는다', async () => {
     const { questionId, submit, setCapacity, view, status, patch } =

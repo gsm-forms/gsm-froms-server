@@ -1,6 +1,10 @@
 import type { HttpException } from '@nestjs/common';
 import type { VersionContent } from '../publishing/form-version.entity.js';
-import { checkAnswers } from './responses.rules.js';
+import {
+  assertEditable,
+  checkAnswers,
+  pushHistory,
+} from './responses.rules.js';
 
 type Question = VersionContent['questions'][number];
 
@@ -112,6 +116,9 @@ describe('checkAnswers', () => {
       { r: 'a' },
       { r: 'z' },
     ],
+    [{ type: 'FILE' }, ['f1'], ['f1', 'f2']],
+    [{ type: 'FILE', validation: { maxFiles: 2 } }, ['f1', 'f2'], ['f1', 'f1']],
+    [{ type: 'FILE' }, ['f1'], 'f1'],
   ])('%o', (patch, good, bad) => {
     const form = content([question(1, patch)]);
     expect(checkAnswers(form, [{ questionId: 1, value: good }])).toHaveLength(
@@ -120,5 +127,51 @@ describe('checkAnswers', () => {
     expect(
       failed(() => checkAnswers(form, [{ questionId: 1, value: bad }])),
     ).toEqual(['answers.1']);
+  });
+});
+
+describe('assertEditable', () => {
+  const now = new Date('2026-12-24T00:00:00Z');
+  const past = new Date(now.getTime() - 1);
+  const future = new Date(now.getTime() + 1);
+
+  it.each([
+    [true, null],
+    [true, future],
+  ])('허용: allowEdit=%s, editUntil=%s', (allowEdit, editUntil) => {
+    expect(() => assertEditable({ allowEdit, editUntil }, now)).not.toThrow();
+  });
+
+  it.each([
+    [false, null],
+    [false, future],
+    [true, now],
+    [true, past],
+  ])('거절: allowEdit=%s, editUntil=%s', (allowEdit, editUntil) => {
+    expect(() => assertEditable({ allowEdit, editUntil }, now)).toThrow();
+  });
+});
+
+describe('pushHistory', () => {
+  it('지금 답을 끝에 붙이고 최근 20개만 남긴다', () => {
+    const submittedAt = new Date('2026-12-24T00:00:00Z');
+    const updatedAt = new Date('2026-12-24T01:00:00Z');
+    const base = { version: 1, answers: [], submittedAt };
+    expect(pushHistory({ ...base, updatedAt: null, history: null })).toEqual([
+      { version: 1, answers: [], submittedAt: submittedAt.toISOString() },
+    ]);
+    const history = Array.from({ length: 20 }, (_, i) => ({
+      version: 1,
+      answers: [{ questionId: 1, value: i }],
+      submittedAt: submittedAt.toISOString(),
+    }));
+    const next = pushHistory({ ...base, version: 2, updatedAt, history });
+    expect(next).toHaveLength(20);
+    expect(next[0]).toEqual(history[1]);
+    expect(next[19]).toEqual({
+      version: 2,
+      answers: [],
+      submittedAt: updatedAt.toISOString(),
+    });
   });
 });

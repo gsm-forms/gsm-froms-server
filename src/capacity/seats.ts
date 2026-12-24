@@ -8,13 +8,13 @@ import {
 } from '../responses/form-response.entity.js';
 import { OptionCapacity } from './option-capacity.entity.js';
 
-// 좌석을 따로 저장하지 않는다. 선택지를 고른 응답을 제출 순으로 세워 앞에서 capacity명이 확정, 나머지가 대기다.
-// 그래서 응답이 빠지거나 정원이 늘면 다음 대기자가 저절로 확정된다
+// 좌석을 따로 저장하지 않는다. 선택지를 고른 응답을 그 선택지를 고른 순으로 세워 앞에서 capacity명이 확정, 나머지가 대기다.
+// 그래서 응답이 취소되거나 정원이 늘면 다음 대기자가 저절로 확정된다
 
 const LIMITABLE: QuestionType[] = ['SINGLE_CHOICE', 'MULTI_CHOICE', 'DROPDOWN'];
 
 type Option = Pick<OptionCapacity, 'questionId' | 'optionId'>;
-/** responseIds: 이 선택지를 고른 응답들, 제출 순 */
+/** responseIds: 이 선택지를 고른 응답들, 고른 순 */
 export type OptionSeats = OptionCapacity & { responseIds: string[] };
 
 /** 정원을 둘 수 있는 선택지면 그 질문 */
@@ -38,11 +38,29 @@ const picked = (answers: Answer[], { questionId, optionId }: Option) =>
         : a.value === optionId),
   );
 
+type Picker = Pick<
+  FormResponse,
+  'id' | 'answers' | 'submittedAt' | 'updatedAt' | 'history'
+>;
+
+/** 이 선택지를 계속 골라 온 시작 시각. 수정해도 그대로 두면 자리를 지키고, 새로 고르면 뒤에 선다 */
+function pickedSince(r: Picker, option: Option): number {
+  let since = (r.updatedAt ?? r.submittedAt).getTime();
+  // shortcut: 이력은 최근 20개라 21번 넘게 고치면 순번이 뒤로 밀린다. 문제가 되면 고른 시각을 저장한다
+  for (const past of (r.history ?? []).toReversed()) {
+    if (!picked(past.answers, option)) break;
+    since = Date.parse(past.submittedAt);
+  }
+  return since;
+}
+
 // shortcut: 지금 유형으로만 판단한다. RANKING으로 받은 답이 있는 질문을 MULTI_CHOICE로 바꾸면 그 답도 세므로, 문제가 되면 응답 버전의 유형을 본다
-export const pickers = (
-  responses: Pick<FormResponse, 'id' | 'answers'>[],
-  option: Option,
-) => responses.filter((r) => picked(r.answers, option)).map((r) => r.id);
+export const pickers = (responses: Picker[], option: Option) =>
+  responses
+    .filter((r) => picked(r.answers, option))
+    .map((r) => ({ id: r.id, since: pickedSince(r, option) }))
+    .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id))
+    .map((r) => r.id);
 
 /** 이 응답의 자리. 고르지 않았으면 null, waitingNumber는 1부터 */
 export function seatOf(
@@ -57,11 +75,16 @@ export function seatOf(
 }
 
 // shortcut: 답이 JSON이라 전부 읽어 센다. 1인 1응답이라 전교생 수가 상한이고, 그보다 커지면 좌석 테이블로 옮긴다
-export const responsesInOrder = (tx: EntityManager, formId: number) =>
+export const loadResponses = (tx: EntityManager, formId: number) =>
   tx.find(FormResponse, {
-    select: { id: true, answers: true },
+    select: {
+      id: true,
+      answers: true,
+      submittedAt: true,
+      updatedAt: true,
+      history: true,
+    },
     where: { formId },
-    order: { submittedAt: 'ASC', id: 'ASC' },
   });
 
 /** 지금 적용되는 정원들. 익명 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */
@@ -76,7 +99,7 @@ export async function loadSeats(
   if (!rows.length) return [];
   if (!(await tx.existsBy(Form, { id: formId, anonymity: 'NAMED' }))) return [];
   const questions = await tx.findBy(Question, { formId });
-  const responses = await responsesInOrder(tx, formId);
+  const responses = await loadResponses(tx, formId);
   return rows
     .filter((c) => limitableQuestion(questions, c.optionId))
     .map((c) => Object.assign(c, { responseIds: pickers(responses, c) }));
@@ -92,15 +115,19 @@ export const lockCapacities = (tx: EntityManager, formId: number) =>
     lock: { mode: 'pessimistic_write' },
   });
 
-/** 대기열을 끈 선택지가 다 찼으면 409. lockCapacities로 잠근 뒤에 부른다 */
+/** 대기열을 끈 선택지가 다 찼으면 409. 수정이면 이미 가진 자리는 그대로 둔다. lockCapacities로 잠근 뒤에 부른다 */
 export async function assertSeats(
   tx: EntityManager,
   formId: number,
   answers: Answer[],
+  editing?: string,
 ) {
   const full = (await loadSeats(tx, formId)).filter(
     (c) =>
-      !c.waitlist && picked(answers, c) && c.responseIds.length >= c.capacity,
+      !c.waitlist &&
+      picked(answers, c) &&
+      !(editing && c.responseIds.includes(editing)) &&
+      c.responseIds.length >= c.capacity,
   );
   if (full.length) {
     throw new ConflictException({

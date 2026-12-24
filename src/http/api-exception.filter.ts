@@ -12,6 +12,7 @@ import type { Response } from 'express';
 const DEFAULT_CODES: Record<number, string> = {
   400: 'VALIDATION_FAILED',
   401: 'UNAUTHENTICATED',
+  413: 'FILE_TOO_LARGE', // multer의 크기 제한
   429: 'RATE_LIMITED',
   502: 'UPSTREAM_ERROR',
 };

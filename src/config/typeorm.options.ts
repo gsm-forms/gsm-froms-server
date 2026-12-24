@@ -1,9 +1,12 @@
 import type { DataSourceOptions } from 'typeorm';
 import { OptionCapacity } from '../capacity/option-capacity.entity.js';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DiscordLink } from '../discord/discord-link.entity.js';
+import { Template } from '../templates/template.entity.js';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import { Session } from '../auth/session.entity.js';
+import { StoredFile } from '../files/file.entity.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormSection } from '../questions/form-section.entity.js';
@@ -14,10 +17,15 @@ import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { CanceledResponse } from '../responses/canceled-response.entity.js';
+import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { FormInvitation } from '../collaborators/form-invitation.entity.js';
+import { ResultExport } from '../results/result-export.entity.js';
 import { NotificationSetting } from '../notifications/notification-setting.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
 import type { Env } from './env.schema.js';
@@ -55,9 +63,17 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormAudience,
       FormResponse,
       FormSubmission,
+      FormDraft,
+      CanceledResponse,
       DiscordLink,
+      ApplicationReview,
+      FormInvitation,
+      ResultExport,
       Notification,
       NotificationSetting,
+      StoredFile,
+      FormReport,
+      Template,
       OptionCapacity,
     ], // 새 엔티티는 여기에 추가
     migrations,

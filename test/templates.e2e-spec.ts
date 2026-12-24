@@ -1,0 +1,310 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { createHash, randomBytes } from 'node:crypto';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { DataSource, In } from 'typeorm';
+import { AppModule } from './../src/app.module.js';
+import { csrfToken } from './../src/auth/csrf.js';
+import { Session } from './../src/auth/session.entity.js';
+import {
+  FormMember,
+  type FormRole,
+} from './../src/forms/form-member.entity.js';
+import { Form } from './../src/forms/form.entity.js';
+import { FormResponse } from './../src/responses/form-response.entity.js';
+import { FormSubmission } from './../src/responses/form-submission.entity.js';
+import { setupApp } from './../src/setup-app.js';
+import { User } from './../src/users/user.entity.js';
+
+const DATAGSM_IDS = ['987654361', '987654362'];
+
+describe('Templates (e2e)', () => {
+  let app: INestApplication<App>;
+  let db: DataSource;
+  const sids: string[] = [];
+  const userIds: number[] = [];
+  const formIds: number[] = [];
+
+  beforeAll(async () => {
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    setupApp(app);
+    await app.init();
+    db = app.get(DataSource);
+    await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
+    for (const datagsmId of DATAGSM_IDS) {
+      const { id } = await db.getRepository(User).save({
+        datagsmId,
+        email: `templates-${datagsmId}@gsm.hs.kr`,
+        status: 'ACTIVE' as const,
+        objectType: 'STUDENT' as const,
+        // 공동작업자는 재학생이어야 한다
+        name: '템플릿학생',
+        studentRole: 'GENERAL_STUDENT' as const,
+        studentNumber: 3101,
+        grade: 3,
+        classNum: 1,
+        syncedAt: new Date(),
+      });
+      const sid = randomBytes(32).toString('base64url');
+      await db.getRepository(Session).insert({
+        tokenHash: createHash('sha256').update(sid).digest('base64url'),
+        userId: id,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      sids.push(sid);
+      userIds.push(id);
+    }
+  });
+
+  afterAll(async () => {
+    if (formIds.length) await db.getRepository(Form).delete(formIds);
+    // 템플릿은 FK cascade로 함께 지워진다
+    await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
+    await app.close();
+  });
+
+  const call = (
+    method: 'get' | 'post' | 'put' | 'patch',
+    path: string,
+    user = 0,
+  ) =>
+    request(app.getHttpServer())
+      [method](`/api/v1${path}`)
+      .set('Cookie', `__Host-sid=${sids[user]}`)
+      .set('X-CSRF-Token', csrfToken(sids[user]));
+
+  const detail = async (formId: number) =>
+    (await call('get', `/forms/${formId}`).expect(200)).body.data;
+
+  /** 분기 두 종류(SHOW, GO_TO_SECTION)가 있는 폼 */
+  const createForm = async () => {
+    const { id } = (
+      await call('post', '/forms').send({ title: '원본' }).expect(201)
+    ).body.data;
+    formIds.push(id);
+    const section = async (order: number) =>
+      (
+        await call('post', `/forms/${id}/sections`)
+          .send({ title: `섹션${order}`, order })
+          .expect(201)
+      ).body.data.id as number;
+    const sections = [await section(0), await section(1), await section(2)];
+    const question = async (sectionId: number, order: number, body: object) =>
+      (
+        await call('post', `/forms/${id}/questions`)
+          .send({ sectionId, order, title: '질문', ...body })
+          .expect(201)
+      ).body.data.id as number;
+    const choice = await question(sections[0], 0, {
+      type: 'SINGLE_CHOICE',
+      required: true,
+      options: [{ label: '예' }, { label: '아니오' }],
+    });
+    const text = await question(sections[0], 1, { type: 'SHORT_TEXT' });
+    await question(sections[2], 0, { type: 'SHORT_TEXT' });
+    const { options } = (await detail(id)).questions[0];
+    const { headers } = await call('get', `/forms/${id}`).expect(200);
+    const rule = {
+      sourceQuestionId: choice,
+      operator: 'EQUALS',
+      value: options[0].id,
+      combine: 'AND',
+    };
+    await call('put', `/forms/${id}/logic`)
+      .set('If-Match', headers.etag)
+      .send({
+        rules: [
+          { ...rule, id: 'show', action: 'SHOW', targetId: text },
+          {
+            ...rule,
+            id: 'jump',
+            action: 'GO_TO_SECTION',
+            targetId: sections[2],
+          },
+        ],
+      })
+      .expect(204);
+    return id as number;
+  };
+
+  /** id를 섹션·질문 순번으로 바꿔 두 폼의 구조를 비교한다 */
+  const shape = async (formId: number) => {
+    const { description, settings, sections, questions, logic } =
+      await detail(formId);
+    const omitId = (x: object) => ({ ...x, id: undefined });
+    const s = sections.map((x: { id: number }) => x.id);
+    const q = questions.map((x: { id: number }) => x.id);
+    return {
+      description,
+      settings,
+      sections: sections.map(omitId),
+      questions: questions.map((x: { sectionId: number }) => ({
+        ...omitId(x),
+        sectionId: s.indexOf(x.sectionId),
+      })),
+      logic: logic.map(
+        (r: {
+          action: string;
+          sourceQuestionId: number;
+          targetId: number;
+        }) => ({
+          ...r,
+          sourceQuestionId: q.indexOf(r.sourceQuestionId),
+          targetId: (r.action === 'SHOW' ? q : s).indexOf(r.targetId),
+        }),
+      ),
+    };
+  };
+
+  it('복제와 템플릿은 섹션·질문·분기를 새 id로 옮긴다', async () => {
+    const source = await createForm();
+    const settings = {
+      visibility: 'LISTED',
+      anonymity: 'UNLINKED',
+      resultVisibility: 'AFTER_CLOSE',
+      allowEdit: true,
+    } as const;
+    await db.getRepository(Form).update(source, {
+      ...settings,
+      description: '설명',
+      openAt: new Date(Date.now() + 60_000),
+      closeAt: new Date(Date.now() + 120_000),
+      editUntil: new Date(Date.now() + 120_000),
+    });
+    // 기간은 옮기지 않는다
+    const original = {
+      ...(await shape(source)),
+      settings: {
+        ...settings,
+        openAt: null,
+        closeAt: null,
+        editUntil: null,
+        resultPublishAt: null,
+      },
+    };
+
+    const copy = (await call('post', `/forms/${source}/duplicate`).expect(201))
+      .body.data;
+    formIds.push(copy.id);
+    expect(copy).toMatchObject({ title: '원본 (사본)', status: 'DRAFT' });
+    expect(await shape(copy.id)).toEqual(original);
+
+    const { templateId } = (
+      await call('post', `/forms/${source}/template`)
+        .send({ name: '내 템플릿' })
+        .expect(201)
+    ).body.data;
+    // 원본을 지워도 템플릿은 남는다
+    await db.getRepository(Form).delete(source);
+    const list = await call('get', '/templates').expect(200);
+    expect(list.body.data).toEqual([
+      { id: templateId, name: '내 템플릿', createdAt: expect.any(String) },
+    ]);
+    const made = (
+      await call('post', `/templates/${templateId}/forms`)
+        .send({ title: '새 폼' })
+        .expect(201)
+    ).body.data;
+    formIds.push(made.id);
+    expect(await shape(made.id)).toEqual(original);
+
+    // 남의 템플릿·폼은 보이지 않는다
+    expect((await call('get', '/templates', 1).expect(200)).body.data).toEqual(
+      [],
+    );
+    await call('post', `/templates/${templateId}/forms`, 1)
+      .send({ title: '훔친 폼' })
+      .expect(404);
+    await call('post', `/forms/${made.id}/duplicate`, 1).expect(404);
+    await call('post', `/forms/${made.id}/preview`, 1).expect(404);
+  });
+
+  it('테스트 제출은 검증만 하고 저장하지 않는다', async () => {
+    const formId = await createForm();
+    await call('patch', `/forms/${formId}/status`)
+      .send({ action: 'PUBLISH' })
+      .expect(200);
+    const { previewToken, form } = (
+      await call('post', `/forms/${formId}/preview`).expect(200)
+    ).body.data;
+    expect(previewToken).toBeTruthy();
+    const statistics = async () =>
+      (await call('get', `/forms/${formId}/statistics`).expect(200)).body.data;
+    const before = await statistics();
+    const [choice] = form.questions;
+    const submit = (version: number, value: string) =>
+      call('post', `/forms/${formId}/preview/responses`).send({
+        version,
+        answers: [{ questionId: choice.id, value }],
+      });
+    // 같은 사람이 동시에 여러 번 해도 된다
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        submit(form.version, choice.options[1].id),
+      ),
+    );
+    for (const res of results) {
+      expect(res.status).toBe(201);
+      expect(res.body.data).toEqual({ isTest: true });
+    }
+    const bad = await submit(form.version, '없는 선택지').expect(400);
+    expect(bad.body.error.code).toBe('VALIDATION_FAILED');
+    await submit(form.version + 1, choice.options[1].id).expect(409);
+    expect(await db.getRepository(FormResponse).countBy({ formId })).toBe(0);
+    expect(await db.getRepository(FormSubmission).countBy({ formId })).toBe(0);
+    expect(await statistics()).toEqual(before);
+  });
+
+  it('긴 제목을 복제해도 120자 안이고 이모지가 깨지지 않는다', async () => {
+    const { id } = (
+      await call('post', '/forms')
+        .send({ title: `${'가'.repeat(114)}😀😀` })
+        .expect(201)
+    ).body.data;
+    formIds.push(id);
+    const copy = (await call('post', `/forms/${id}/duplicate`).expect(201)).body
+      .data;
+    formIds.push(copy.id);
+    expect(copy.title).toBe(`${'가'.repeat(114)} (사본)`);
+  });
+
+  it('로그인과 역할을 확인한다', async () => {
+    const formId = await createForm();
+    const paths = ['template', 'duplicate', 'preview', 'preview/responses'];
+    const statuses = (user?: number) =>
+      Promise.all(
+        paths.map(async (path) => {
+          const url = `/forms/${formId}/${path}`;
+          const req =
+            user === undefined
+              ? request(app.getHttpServer()).post(`/api/v1${url}`)
+              : call('post', url, user);
+          const body = {
+            template: { name: '템플릿' },
+            'preview/responses': { version: 1, answers: [] },
+          }[path];
+          const res = await req.send(body ?? {});
+          if (path === 'duplicate' && res.status === 201) {
+            formIds.push(res.body.data.id);
+          }
+          return res.status;
+        }),
+      );
+    const setRole = (role: FormRole) =>
+      db.getRepository(FormMember).save({ formId, userId: userIds[1], role });
+
+    expect(await statuses()).toEqual([401, 401, 401, 401]);
+    await request(app.getHttpServer()).get('/api/v1/templates').expect(401);
+    await setRole('VIEWER');
+    expect(await statuses(1)).toEqual([403, 403, 403, 403]);
+    await setRole('RESULT_MANAGER');
+    expect(await statuses(1)).toEqual([403, 403, 403, 403]);
+    // EDITOR는 템플릿 저장만 못 한다. version 1은 지난 revision이라 409
+    await setRole('EDITOR');
+    expect(await statuses(1)).toEqual([403, 201, 200, 409]);
+  });
+});
