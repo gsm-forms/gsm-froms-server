@@ -59,6 +59,25 @@ describe('App (e2e)', () => {
     expect(res.body.paths['/api/v1']).toBeDefined();
   });
 
+  it('모든 API에 설명과 보안 스키마가 있다', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200);
+    const missing: string[] = [];
+    for (const [path, item] of Object.entries<Record<string, any>>(
+      res.body.paths,
+    )) {
+      for (const [method, op] of Object.entries<any>(item)) {
+        if (!op.summary) missing.push(`${method.toUpperCase()} ${path}`);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(Object.keys(res.body.components.securitySchemes)).toEqual([
+      'session',
+      'csrf',
+    ]);
+  });
+
   it('마이그레이션으로 만든 users·sessions 제약', async () => {
     const dataSource = app.get(DataSource);
     const users = dataSource.getRepository(User);
