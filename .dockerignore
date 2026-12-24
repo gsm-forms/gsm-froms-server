@@ -1,0 +1,10 @@
+# 빌드에 필요한 것만 보낸다 (.env·uploads가 이미지에 섞이지 않게)
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!nest-cli.json
+!tsconfig.json
+!tsconfig.build.json
+!src
+src/**/*.spec.ts
