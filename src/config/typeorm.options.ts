@@ -15,6 +15,8 @@ import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { NotificationSetting } from '../notifications/notification-setting.entity.js';
+import { Notification } from '../notifications/notification.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
@@ -54,6 +56,8 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormResponse,
       FormSubmission,
       DiscordLink,
+      Notification,
+      NotificationSetting,
       FormReport,
     ], // 새 엔티티는 여기에 추가
     migrations,
