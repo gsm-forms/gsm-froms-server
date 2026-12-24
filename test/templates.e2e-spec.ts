@@ -167,6 +167,7 @@ describe('Templates (e2e)', () => {
       anonymity: 'UNLINKED',
       resultVisibility: 'AFTER_CLOSE',
       allowEdit: true,
+      voteMode: false,
     } as const;
     await db.getRepository(Form).update(source, {
       ...settings,

@@ -29,6 +29,7 @@ import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
 import { createValidationPipe } from './http/validation.pipe.js';
 import { DatabaseLocksModule } from './locks/database-locks.module.js';
 import { UsersModule } from './users/users.module.js';
+import { VotesModule } from './votes/votes.module.js';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module.js';
     FilesModule,
     CapacityModule,
     SlotsModule,
+    VotesModule,
     RemindersModule,
   ],
   controllers: [AppController],

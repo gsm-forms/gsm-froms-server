@@ -91,6 +91,7 @@ export class TemplatesService {
           ...body,
           respondent: { name: user.name, studentNumber: user.studentNumber },
           anonymity: settings.anonymity,
+          voteMode: settings.voteMode,
           submitted: false,
           closeAt: form.closeAt,
         },
@@ -127,6 +128,7 @@ export class TemplatesService {
         anonymity: form.anonymity,
         resultVisibility: form.resultVisibility,
         allowEdit: form.allowEdit,
+        voteMode: form.voteMode,
       },
     };
     return { form, content };

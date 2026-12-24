@@ -8,6 +8,7 @@ type SettingsColumns = Pick<
   | 'allowEdit'
   | 'editUntil'
   | 'anonymity'
+  | 'voteMode'
   | 'resultVisibility'
   | 'resultPublishAt'
 >;
@@ -19,6 +20,7 @@ export const toSettings = (f: SettingsColumns) => ({
   allowEdit: f.allowEdit,
   editUntil: f.editUntil,
   anonymity: f.anonymity,
+  voteMode: f.voteMode,
   resultVisibility: f.resultVisibility,
   resultPublishAt: f.resultPublishAt,
 });

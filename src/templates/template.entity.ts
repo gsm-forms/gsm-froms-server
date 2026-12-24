@@ -15,7 +15,7 @@ import { User } from '../users/user.entity.js';
 export type TemplateContent = VersionContent & {
   settings: Pick<
     Form,
-    'visibility' | 'anonymity' | 'resultVisibility' | 'allowEdit'
+    'visibility' | 'anonymity' | 'resultVisibility' | 'allowEdit' | 'voteMode'
   >;
 };
 

@@ -9,6 +9,7 @@ import {
   type Form,
   type FormStatus,
 } from '../forms/form.entity.js';
+import type { VersionContent } from './form-version.entity.js';
 
 export const STATUS_ACTIONS = [
   'PUBLISH',
@@ -120,4 +121,19 @@ export function assertAnonymityKept(
   if (hasResponses && after === 'UNLINKED' && before !== 'UNLINKED') {
     throw locked('응답을 받은 뒤에는 익명 비연결로 바꿀 수 없습니다');
   }
+}
+
+/** 투표 폼은 선택형 질문 하나짜리다 */
+export function voteQuestion({ questions }: VersionContent) {
+  const [question] = questions;
+  if (
+    questions.length !== 1 ||
+    !['SINGLE_CHOICE', 'MULTI_CHOICE', 'DROPDOWN'].includes(question.type)
+  ) {
+    throw new BadRequestException({
+      code: 'VALIDATION_FAILED',
+      message: '투표 폼은 선택형 질문 하나로만 만들 수 있습니다',
+    });
+  }
+  return question;
 }
