@@ -1,25 +1,70 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, type EntityManager, In } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
 import { linkedStudentIds } from '../discord/linked-students.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { effectiveStatus } from '../publishing/publishing.rules.js';
+import { PublishingService } from '../publishing/publishing.service.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
+import { isTargeted } from '../publishing/targeted.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import { rosterStatus } from '../roster/roster.rules.js';
 import type { User } from '../users/user.entity.js';
-import { matchesSearch, statistics } from './results.rules.js';
-import type { ListResponses, NonSubmitters } from './results.schema.js';
+import { toCsv, toTable, toXlsx } from './export.rules.js';
+import { ResultExport } from './result-export.entity.js';
+import { matchesSearch, MIN_GROUP, statistics } from './results.rules.js';
+import type {
+  CreateExport,
+  ListResponses,
+  NonSubmitters,
+  ResultVisibility,
+} from './results.schema.js';
+
+const EXPORT_TTL_MS = 24 * 3_600_000;
+
+const notPublic = () =>
+  new ForbiddenException({
+    code: 'RESULT_NOT_PUBLIC',
+    message: '공개된 결과가 아닙니다',
+  });
+
+const exportNotAllowed = (message: string) =>
+  new ForbiddenException({ code: 'EXPORT_NOT_ALLOWED', message });
+
+/** 검색에 맞는 응답만. 이름·학번은 실명 폼에서만 찾는다 */
+const search = (
+  versions: FormVersion[],
+  responses: FormResponse[],
+  filter: { keyword?: string; questionId?: number },
+  named: boolean,
+) => {
+  const contents = new Map(versions.map((v) => [v.version, v.content]));
+  return responses.filter((r) =>
+    matchesSearch(
+      contents.get(r.version)!,
+      r.answers,
+      filter,
+      named && r.respondent
+        ? [r.respondent.name ?? '', String(r.respondent.studentNumber)]
+        : [],
+    ),
+  );
+};
 
 const rosterUnverified = () =>
   new ConflictException({
@@ -46,9 +91,12 @@ const toRow = (
 
 @Injectable()
 export class ResultsService {
+  private readonly logger = new Logger(ResultsService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
+    private readonly publishing: PublishingService,
   ) {}
 
   async list(user: User, formId: number, query: ListResponses) {
@@ -65,22 +113,8 @@ export class ResultsService {
           id: 'ASC',
         },
       });
-      const contents = new Map(
-        (await tx.findBy(FormVersion, { formId })).map((v) => [
-          v.version,
-          v.content,
-        ]),
-      );
-      const found = all.filter((r) =>
-        matchesSearch(
-          contents.get(r.version)!,
-          r.answers,
-          query,
-          named && r.respondent
-            ? [r.respondent.name ?? '', String(r.respondent.studentNumber)]
-            : [],
-        ),
-      );
+      const versions = await tx.findBy(FormVersion, { formId });
+      const found = search(versions, all, query, named);
       const rows = found.slice((page - 1) * size, page * size).map((r) => {
         const row = toRow(r, named);
         return columns
@@ -189,6 +223,176 @@ export class ResultsService {
         }));
       return new Page(rows, { page, size, totalCount: found.length });
     });
+  }
+
+  async setVisibility(
+    user: User,
+    formId: number,
+    revision: number | null,
+    dto: ResultVisibility,
+  ) {
+    await this.access.require(formId, user, 'OWNER');
+    const updated = await this.publishing.updateSettings(
+      user,
+      formId,
+      revision,
+      {
+        resultVisibility: dto.visibility,
+        ...(dto.publishAt !== undefined && { resultPublishAt: dto.publishAt }),
+      },
+    );
+    const { resultVisibility, resultPublishAt } = updated.settings;
+    return {
+      result: { visibility: resultVisibility, publishAt: resultPublishAt },
+      revision: updated.revision,
+    };
+  }
+
+  /**
+   * PUBLIC은 누구나, AFTER_CLOSE는 응답 대상만. 폼이 없어도 같은 403이다.
+   * 응답을 받는 중에는 집계 변화로 방금 낸 답이 드러나므로 둘 다 마감 뒤에만 연다
+   */
+  async publicResults(user: User | null, formId: number) {
+    return this.dataSource.transaction(async (tx) => {
+      const form = await tx.findOneBy(Form, { id: formId });
+      const now = new Date();
+      if (
+        !form ||
+        form.resultVisibility === 'PRIVATE' ||
+        !['CLOSED', 'ARCHIVED'].includes(effectiveStatus(form, now)) ||
+        (form.resultPublishAt && form.resultPublishAt > now)
+      ) {
+        throw notPublic();
+      }
+      if (
+        form.resultVisibility === 'AFTER_CLOSE' &&
+        !(user && (await isTargeted(tx, user, formId)))
+      ) {
+        throw notPublic();
+      }
+      const versions = await tx.find(FormVersion, {
+        where: { formId },
+        order: { version: 'DESC' },
+      });
+      // 게시한 적 없는 폼은 내용을 보여주지 않는다
+      if (!versions.length) throw notPublic();
+      const responses = await tx.find(FormResponse, {
+        select: { version: true, answers: true },
+        where: { formId },
+      });
+      // 제목도 게시한 것만, 집계는 원문 권한이 없는 사람과 같은 기준으로 숨긴다
+      return {
+        title: versions[0].content.title,
+        ...statistics(versions, responses),
+      };
+    });
+  }
+
+  async createExport(user: User, formId: number, dto: CreateExport) {
+    await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
+    return this.dataSource.transaction(async (tx) => {
+      const form = await this.form(tx, formId);
+      const createdAt = new Date();
+      const job = tx.create(ResultExport, {
+        id: randomUUID(),
+        formId,
+        userId: user.id,
+        format: dto.format,
+        columns: dto.columns ?? null,
+        filter: dto.filter ?? null,
+        named: form.anonymity === 'NAMED',
+        createdAt,
+        expiresAt: new Date(createdAt.getTime() + EXPORT_TTL_MS),
+      });
+      const { versions } = await this.exportRows(tx, form, job);
+      const known = new Set(
+        versions.flatMap((v) => v.content.questions.map((q) => q.id)),
+      );
+      const asked = [...(dto.columns ?? []), dto.filter?.questionId ?? []];
+      if (asked.flat().some((id) => !known.has(id))) {
+        throw new BadRequestException({
+          code: 'VALIDATION_FAILED',
+          message: '이 폼에 없는 질문입니다',
+        });
+      }
+      await tx.insert(ResultExport, job);
+      this.logger.log(
+        `내보내기 요청 export=${job.id} form=${formId} user=${user.id}`,
+      );
+      return { exportId: job.id, status: 'PENDING' };
+    });
+  }
+
+  async exportStatus(user: User, formId: number, exportId: string) {
+    const { expiresAt } = await this.findExport(user, formId, exportId);
+    // 파일은 내려받을 때 만들어 항상 준비돼 있다
+    return { status: 'READY', expiresAt };
+  }
+
+  async exportFile(user: User, formId: number, exportId: string) {
+    const job = await this.findExport(user, formId, exportId);
+    const { versions, rows } = await this.dataSource.transaction(async (tx) =>
+      this.exportRows(tx, await this.form(tx, formId), job),
+    );
+    const table = toTable(versions, rows, job.named, job.columns);
+    const body = job.format === 'CSV' ? toCsv(table) : await toXlsx(table);
+    // 파일을 다 만든 뒤, 내주기 전에 기록한다
+    await this.dataSource
+      .getRepository(ResultExport)
+      .update(job.id, { downloadedAt: new Date() });
+    this.logger.log(
+      `내보내기 다운로드 export=${job.id} form=${formId} user=${user.id}`,
+    );
+    return {
+      filename: `form-${formId}-responses.${job.format.toLowerCase()}`,
+      body,
+    };
+  }
+
+  /**
+   * 요청한 시각까지의 게시 버전과 응답. 요청할 때와 내려받을 때 같은 규칙으로 막는다.
+   * shortcut: 파일을 저장하지 않고 다시 만든다. 응답 수정·취소(RESP-03)가 생기면 요청 때 저장한다
+   */
+  private async exportRows(tx: EntityManager, form: Form, job: ResultExport) {
+    if (form.anonymity === 'UNLINKED') {
+      throw exportNotAllowed('익명 비연결 폼은 내보낼 수 없습니다');
+    }
+    if (job.named !== (form.anonymity === 'NAMED')) {
+      throw exportNotAllowed('익명 설정이 바뀌었습니다. 다시 요청해 주세요');
+    }
+    const formId = form.id;
+    const versions = await tx.findBy(FormVersion, {
+      formId,
+      publishedAt: LessThanOrEqual(job.createdAt),
+    });
+    const responses = await tx.find(FormResponse, {
+      relations: { respondent: job.named },
+      where: { formId, submittedAt: LessThanOrEqual(job.createdAt) },
+      order: { submittedAt: 'ASC', id: 'ASC' },
+    });
+    const rows = search(versions, responses, job.filter ?? {}, job.named);
+    if (!job.named && rows.length < MIN_GROUP) {
+      throw exportNotAllowed(
+        `익명 폼은 응답이 ${MIN_GROUP}개 이상일 때만 내보낼 수 있습니다`,
+      );
+    }
+    return { versions, rows };
+  }
+
+  /** 요청한 본인만, 지금도 권한이 있을 때 */
+  private async findExport(user: User, formId: number, exportId: string) {
+    await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
+    const job = await this.dataSource
+      .getRepository(ResultExport)
+      .findOneBy({ id: exportId, formId, userId: user.id });
+    if (!job) throw new NotFoundException('내보내기를 찾을 수 없습니다');
+    if (job.expiresAt <= new Date()) {
+      throw new GoneException({
+        code: 'EXPORT_EXPIRED',
+        message: '파일의 다운로드 기간이 만료됐어요',
+      });
+    }
+    return job;
   }
 
   private async form(tx: EntityManager, formId: number) {

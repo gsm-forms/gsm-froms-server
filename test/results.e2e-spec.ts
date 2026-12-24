@@ -8,9 +8,14 @@ import { AppModule } from './../src/app.module.js';
 import { DiscordLink } from './../src/discord/discord-link.entity.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
-import { FormMember } from './../src/forms/form-member.entity.js';
+import {
+  FormMember,
+  type FormRole,
+} from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
+import { FormResponse } from './../src/responses/form-response.entity.js';
+import { ResultExport } from './../src/results/result-export.entity.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
@@ -239,5 +244,266 @@ describe('Results (e2e)', () => {
     }
     await db.getRepository(FormMember).delete({ formId });
     await results(formId, 'statistics').expect(404);
+  });
+
+  const role = (formId: number, value: FormRole) =>
+    db.getRepository(FormMember).update({ formId }, { role: value });
+  const currentEtag = async (formId: number) =>
+    (await call('get', `/forms/${formId}`).expect(200)).headers.etag;
+  const setVisibility = async (formId: number, value: object) =>
+    call('patch', `/forms/${formId}/result-visibility`)
+      .set('If-Match', await currentEtag(formId))
+      .send(value);
+
+  it('결과는 마감 뒤에 설정에 따라 공개한다', async () => {
+    const { formId, body } = await publish();
+    await submit(formId, randomUUID(), body).expect(201);
+    const guest = () =>
+      request(app.getHttpServer()).get(
+        `/api/v1/forms/${formId}/results/public`,
+      );
+    const member = () => call('get', `/forms/${formId}/results/public`);
+
+    const hidden = await guest().expect(403);
+    expect(hidden.body.error.code).toBe('RESULT_NOT_PUBLIC');
+    expect((await setVisibility(formId, { visibility: 'PUBLIC' })).status).toBe(
+      200,
+    );
+    await guest().expect(403); // 응답을 받는 중
+    await status(formId, { action: 'CLOSE' }).expect(200);
+    // 게시하지 않은 제목은 나가지 않는다
+    await db.getRepository(Form).update(formId, { title: '고치는 중' });
+    const res = await guest().expect(200);
+    expect(res.body.data).toMatchObject({
+      title: '게시 폼',
+      totalResponses: 1,
+      questions: [{ distribution: null, hidden: true }],
+    });
+
+    await setVisibility(formId, { visibility: 'AFTER_CLOSE' });
+    await guest().expect(403);
+    await member().expect(200);
+    await call('put', `/forms/${formId}/audience`)
+      .send({ type: 'CUSTOM', studentIds: [studentIds[1]] })
+      .expect(200);
+    await member().expect(403); // 응답 대상이 아님
+  });
+
+  it('공개 예약은 생략하면 유지하고 null이나 비공개로 지운다', async () => {
+    const { formId } = await publish();
+    await status(formId, { action: 'CLOSE' }).expect(200);
+    const publishAt = '2099-01-01T00:00:00.000Z';
+    const set = async (value: object) =>
+      (await setVisibility(formId, value)).body.data;
+    expect(await set({ visibility: 'AFTER_CLOSE', publishAt })).toEqual({
+      visibility: 'AFTER_CLOSE',
+      publishAt,
+    });
+    expect(await set({ visibility: 'PUBLIC' })).toEqual({
+      visibility: 'PUBLIC',
+      publishAt,
+    });
+    await call('get', `/forms/${formId}/results/public`).expect(403);
+    await set({ visibility: 'PUBLIC', publishAt: null });
+    await call('get', `/forms/${formId}/results/public`).expect(200);
+
+    await set({ visibility: 'PUBLIC', publishAt });
+    await call('patch', `/forms/${formId}/settings`)
+      .set('If-Match', await currentEtag(formId))
+      .send({ resultVisibility: 'PRIVATE' })
+      .expect(200);
+    const form = await db.getRepository(Form).findOneByOrFail({ id: formId });
+    expect(form.resultPublishAt).toBeNull();
+    const bad = await setVisibility(formId, {
+      visibility: 'PRIVATE',
+      publishAt,
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('결과 공개는 소유자만, 동시에 바꾸면 하나만 된다', async () => {
+    const { formId } = await publish();
+    const tag = await currentEtag(formId);
+    const patch = (path: string, value: object) =>
+      call('patch', `/forms/${formId}/${path}`)
+        .set('If-Match', tag)
+        .send(value);
+    await call('patch', `/forms/${formId}/result-visibility`)
+      .send({ visibility: 'PUBLIC' })
+      .expect(428);
+
+    for (const value of ['EDITOR', 'RESULT_MANAGER', 'VIEWER'] as const) {
+      await role(formId, value);
+      await patch('result-visibility', { visibility: 'PUBLIC' }).expect(403);
+      await patch('settings', { resultVisibility: 'PUBLIC' }).expect(403);
+    }
+    // 편집자가 값을 바꾸지 않고 함께 보내는 것은 된다
+    await role(formId, 'EDITOR');
+    const kept = await patch('settings', {
+      resultVisibility: 'PRIVATE',
+      allowEdit: true,
+    }).expect(200);
+
+    await role(formId, 'OWNER');
+    const both = await Promise.all(
+      ['PUBLIC', 'AFTER_CLOSE'].map((visibility) =>
+        call('patch', `/forms/${formId}/result-visibility`)
+          .set('If-Match', kept.headers.etag)
+          .send({ visibility }),
+      ),
+    );
+    expect(both.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(both.find((r) => r.status === 200)!.headers.etag).toBe(
+      await currentEtag(formId),
+    );
+  });
+
+  it('CSV·XLSX로 내보내고, 만료되면 410', async () => {
+    const { formId, body } = await publish();
+    body.answers[0].value = '=1+1';
+    await submit(formId, randomUUID(), body).expect(201);
+    const create = async (format: string) =>
+      (
+        await call('post', `/forms/${formId}/exports`)
+          .send({ format })
+          .expect(202)
+      ).body.data.exportId as string;
+
+    const exportId = await create('CSV');
+    const ready = await call(
+      'get',
+      `/forms/${formId}/exports/${exportId}`,
+    ).expect(200);
+    expect(ready.body.data.status).toBe('READY');
+    const path = ready.body.data.downloadUrl.replace('/api/v1', '');
+    const csv = await call('get', path).expect(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text).toContain('"결과학생1",1102,"\'=1+1"');
+
+    const xlsxId = await create('XLSX');
+    const xlsx = await call(
+      'get',
+      `/forms/${formId}/exports/${xlsxId}/file`,
+    ).expect(200);
+    expect(xlsx.headers['content-disposition']).toContain('.xlsx');
+
+    await db
+      .getRepository(ResultExport)
+      .update(exportId, { expiresAt: new Date(Date.now() - 1000) });
+    const expired = await call('get', path).expect(410);
+    expect(expired.body.error.code).toBe('EXPORT_EXPIRED');
+    await db.getRepository(ResultExport).delete({ formId });
+  });
+
+  it('익명 비연결 폼은 내보낼 수 없다', async () => {
+    const { formId } = await publish({ anonymity: 'UNLINKED' });
+    const res = await call('post', `/forms/${formId}/exports`)
+      .send({ format: 'CSV' })
+      .expect(403);
+    expect(res.body.error.code).toBe('EXPORT_NOT_ALLOWED');
+  });
+
+  const requestExport = (formId: number, value: object = {}) =>
+    call('post', `/forms/${formId}/exports`).send({ format: 'CSV', ...value });
+  const file = (formId: number, exportId: string) =>
+    call('get', `/forms/${formId}/exports/${exportId}/file`);
+
+  it('내보내기는 결과 권한이 있는 요청자 본인만 받는다', async () => {
+    const { formId, body } = await publish();
+    await submit(formId, randomUUID(), body).expect(201);
+    const { exportId } = (await requestExport(formId).expect(202)).body.data;
+    const exports = db.getRepository(ResultExport);
+    try {
+      for (const value of ['EDITOR', 'VIEWER'] as const) {
+        await role(formId, value);
+        await requestExport(formId).expect(403);
+        await call('get', `/forms/${formId}/exports/${exportId}`).expect(403);
+        await file(formId, exportId).expect(403);
+      }
+      await role(formId, 'RESULT_MANAGER');
+      const before = await exports.findOneByOrFail({ id: exportId });
+      expect(before.downloadedAt).toBeNull();
+      await file(formId, exportId).expect(200);
+      const after = await exports.findOneByOrFail({ id: exportId });
+      expect(after.downloadedAt).toBeInstanceOf(Date);
+
+      await exports.update(exportId, { userId: after.userId + 1 });
+      await call('get', `/forms/${formId}/exports/${exportId}`).expect(404);
+      await file(formId, exportId).expect(404);
+    } finally {
+      await exports.delete({ formId });
+    }
+  });
+
+  it('검색·질문으로 고르고, 폼에 없는 질문은 거절한다', async () => {
+    const { formId, body } = await publish();
+    await submit(formId, randomUUID(), body).expect(201);
+    const { questionId } = body.answers[0];
+    try {
+      const lines = async (value: object) => {
+        const res = await requestExport(formId, value).expect(202);
+        const csv = await file(formId, res.body.data.exportId).expect(200);
+        return csv.text.trim().split('\r\n').length;
+      };
+      expect(await lines({ filter: { keyword: '결과학생1' } })).toBe(2);
+      expect(await lines({ filter: { keyword: '없음' } })).toBe(1);
+      expect(await lines({ columns: [questionId] })).toBe(2);
+      await requestExport(formId, { columns: [4294967295] }).expect(400);
+      await requestExport(formId, {
+        filter: { questionId: 4294967295 },
+      }).expect(400);
+    } finally {
+      await db.getRepository(ResultExport).delete({ formId });
+    }
+  });
+
+  it('요청한 뒤의 재게시는 파일에 섞이지 않고, 익명으로 바뀌면 막는다', async () => {
+    const { formId, body } = await publish();
+    await submit(formId, randomUUID(), body).expect(201);
+    const { exportId } = (await requestExport(formId).expect(202)).body.data;
+    try {
+      await status(formId, { action: 'PAUSE' }).expect(200);
+      await addQuestion(formId, '나중 질문');
+      await status(formId, { action: 'RESUME' }).expect(200);
+      const csv = await file(formId, exportId).expect(200);
+      expect(csv.text).not.toContain('나중 질문');
+
+      await call('patch', `/forms/${formId}/settings`)
+        .set('If-Match', await currentEtag(formId))
+        .send({ anonymity: 'CREATOR_ANONYMOUS' })
+        .expect(200);
+      const res = await file(formId, exportId).expect(403);
+      expect(res.body.error.code).toBe('EXPORT_NOT_ALLOWED');
+    } finally {
+      await db.getRepository(ResultExport).delete({ formId });
+    }
+  });
+
+  it('작성자 익명 폼은 응답 5개부터 이름 없이 내보낸다', async () => {
+    const { formId, body } = await publish({ anonymity: 'CREATOR_ANONYMOUS' });
+    await submit(formId, randomUUID(), body).expect(201);
+    const few = await requestExport(formId).expect(403);
+    expect(few.body.error.code).toBe('EXPORT_NOT_ALLOWED');
+    await db.getRepository(FormResponse).insert(
+      [1, 2, 3, 4].map((n) => ({
+        id: randomBytes(32).toString('hex'),
+        formId,
+        version: 1,
+        respondentId: null,
+        answers: [{ ...body.answers[0], value: `답${n}` }],
+        requestHash: '0'.repeat(64),
+        submittedAt: new Date(),
+      })),
+    );
+    // 검색으로 5개 아래로 좁히는 것도 막는다
+    await requestExport(formId, { filter: { keyword: '답1' } }).expect(403);
+    const { exportId } = (await requestExport(formId).expect(202)).body.data;
+    try {
+      const csv = await file(formId, exportId).expect(200);
+      expect(csv.text).not.toContain('이름');
+      expect(csv.text).not.toContain('결과학생1');
+    } finally {
+      await db.getRepository(ResultExport).delete({ formId });
+    }
   });
 });
