@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { createHash, randomInt } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   DataSource,
   type EntityManager,
@@ -20,6 +21,7 @@ import {
   lockCapacities,
   seatOf,
 } from '../capacity/seats.js';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { decrypt, encrypt } from '../auth/token-cipher.js';
 import type { Env } from '../config/env.schema.js';
 import { attachFiles } from '../files/attach-files.js';
@@ -346,6 +348,13 @@ export class ResponsesService {
         history: pushHistory(mine),
       };
       await tx.update(FormResponse, mine.id, next);
+      // 승인한 답이 바뀌면 다시 검토받는다. 반려는 그대로 둔다
+      if (!isDeepStrictEqual(mine.answers, checked)) {
+        await tx.delete(ApplicationReview, {
+          responseId: mine.id,
+          status: 'APPROVED',
+        });
+      }
       // 답에서 뺀 파일은 이력이 가리키므로 응답에 붙은 채로 둔다
       await this.attachAnswerFiles(tx, content, user, mine, next.answers);
       return toMine(Object.assign(mine, next));
@@ -361,7 +370,28 @@ export class ResponsesService {
       if (isClosed(status)) throw formClosed();
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
-      await tx.insert(CanceledResponse, { id: mine.id, formId });
+      // 검토와 같은 응답 행을 잠근 뒤에 읽어, 그 사이의 검토 결과도 남긴다
+      await tx.findOne(FormResponse, {
+        select: { id: true },
+        where: { id: mine.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const review = await tx.findOne(ApplicationReview, {
+        where: { responseId: mine.id },
+        lock: { mode: 'pessimistic_read' },
+      });
+      await tx.insert(CanceledResponse, {
+        id: mine.id,
+        formId,
+        respondentId: user.id,
+        submittedAt: mine.submittedAt,
+        review: review && {
+          status: review.status,
+          reason: review.reason,
+          reviewedById: review.reviewedById,
+          reviewedAt: review.reviewedAt.toISOString(),
+        },
+      });
       await tx.delete(FormResponse, { id: mine.id });
       await tx.delete(FormSubmission, { formId, userId: user.id });
     });

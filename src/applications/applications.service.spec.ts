@@ -8,11 +8,12 @@ import { ApplicationsService } from './applications.service.js';
 
 const user = { id: 1 } as User;
 
-function setup(status?: string, found = true) {
+function setup(status?: string, found = status !== 'CANCELED') {
   const save = vi.fn();
   const tx = {
     findOne: vi.fn().mockResolvedValue(found ? { id: 'r' } : null),
     findOneBy: vi.fn().mockResolvedValue(status ? { status } : null),
+    existsBy: vi.fn().mockResolvedValue(status === 'CANCELED'),
     save,
     find: vi.fn().mockResolvedValue([]), // 정원 없는 폼
   };
