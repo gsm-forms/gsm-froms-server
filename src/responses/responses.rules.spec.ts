@@ -112,6 +112,9 @@ describe('checkAnswers', () => {
       { r: 'a' },
       { r: 'z' },
     ],
+    [{ type: 'FILE' }, ['f1'], ['f1', 'f2']],
+    [{ type: 'FILE', validation: { maxFiles: 2 } }, ['f1', 'f2'], ['f1', 'f1']],
+    [{ type: 'FILE' }, ['f1'], 'f1'],
   ])('%o', (patch, good, bad) => {
     const form = content([question(1, patch)]);
     expect(checkAnswers(form, [{ questionId: 1, value: good }])).toHaveLength(

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { isCoverOf } from '../files/attach-files.js';
 import { Page } from '../http/page.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -92,16 +94,31 @@ export class FormsService {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    const { affected } = await this.forms
-      .createQueryBuilder()
-      .update(Form)
-      .set({ ...dto, revision: () => 'revision + 1' })
-      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
-      .where(
-        "id = :formId AND revision = :revision AND status IN ('DRAFT', 'PAUSED')",
-        { formId, revision },
-      )
-      .execute();
+    const { coverFileId } = dto;
+    const { affected } = await this.dataSource.transaction(async (tx) => {
+      if (coverFileId) {
+        // 쓰지 않는 표지 정리(FilesService)와 같은 잠금이라 확인한 표지가 그 사이 지워지지 않는다
+        await tx.findOne(Form, {
+          where: { id: formId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!(await isCoverOf(tx, formId, coverFileId))) {
+          throw new BadRequestException('이 폼에 올린 표지가 아닙니다');
+        }
+      }
+      return (
+        tx
+          .createQueryBuilder()
+          .update(Form)
+          .set({ ...dto, revision: () => 'revision + 1' })
+          // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
+          .where(
+            "id = :formId AND revision = :revision AND status IN ('DRAFT', 'PAUSED')",
+            { formId, revision },
+          )
+          .execute()
+      );
+    });
     if (!affected) {
       const form = await this.forms.findOneBy({ id: formId });
       // 그 사이 삭제됐으면 충돌이 아니라 404

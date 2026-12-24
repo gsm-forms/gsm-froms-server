@@ -7,6 +7,8 @@ import { User } from '../users/user.entity.js';
 export type VersionContent = {
   title: string;
   description: string | null;
+  // 표지가 있을 때만 담는다. 늘 담으면 표지 전에 게시한 폼이 재개할 때 새 버전이 된다
+  cover?: { fileId: string; url: string };
   sections: ReturnType<typeof toSection>[];
   questions: ReturnType<typeof toQuestion>[];
   logic: ReturnType<typeof toRule>[];

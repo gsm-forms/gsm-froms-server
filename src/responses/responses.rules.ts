@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { runInNewContext } from 'node:vm';
 import { z } from 'zod';
+import { DEFAULT_MAX_FILES } from '../files/files.rules.js';
 import type { VersionContent } from '../publishing/form-version.entity.js';
 import type { Answer } from './form-response.entity.js';
 
@@ -168,8 +169,12 @@ function invalid(q: Question, value: unknown): string | null {
         : null;
     }
     case 'FILE':
-      // shortcut: 파일 업로드(#22)가 없어 받지 않는다. 필수 FILE 질문이 있는 폼은 제출할 수 없다
-      return '파일 응답은 아직 지원하지 않습니다';
+      // 답은 업로드한 fileId 배열. 본인이 올린 파일인지는 제출할 때 확인한다
+      return picked &&
+        unique(picked) &&
+        picked.length <= (v.maxFiles ?? DEFAULT_MAX_FILES)
+        ? null
+        : '파일 개수가 범위를 벗어났습니다';
   }
 }
 

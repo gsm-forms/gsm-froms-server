@@ -1,0 +1,266 @@
+import { INestApplication } from '@nestjs/common';
+import { StorageDisk } from '@nestjs/storage';
+import { Test } from '@nestjs/testing';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { DataSource, In } from 'typeorm';
+import { AppModule } from './../src/app.module.js';
+import { csrfToken } from './../src/auth/csrf.js';
+import { Session } from './../src/auth/session.entity.js';
+import { StoredFile } from './../src/files/file.entity.js';
+import { FilesService } from './../src/files/files.service.js';
+import { Form } from './../src/forms/form.entity.js';
+import { setupApp } from './../src/setup-app.js';
+import { User } from './../src/users/user.entity.js';
+
+const DATAGSM_IDS = ['987654361', '987654362'];
+const PNG = Buffer.from('\x89PNG\r\n\x1A\nfake', 'latin1');
+
+describe('Files (e2e)', () => {
+  let app: INestApplication<App>;
+  let db: DataSource;
+  let storage: string;
+  const sids: string[] = [];
+  const formIds: number[] = [];
+
+  beforeAll(async () => {
+    storage = await mkdtemp(join(tmpdir(), 'gsm-files-'));
+    process.env.STORAGE_DIR = storage;
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    setupApp(app);
+    await app.init();
+    db = app.get(DataSource);
+    await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
+    for (const [i, datagsmId] of DATAGSM_IDS.entries()) {
+      const { id } = await db.getRepository(User).save({
+        datagsmId,
+        email: `files-e2e${i}@gsm.hs.kr`,
+        status: 'ACTIVE' as const,
+        objectType: 'STUDENT' as const,
+        name: `파일학생${i}`,
+        studentRole: 'GENERAL_STUDENT' as const,
+        studentNumber: 1201 + i,
+        grade: 1,
+        classNum: 2,
+        syncedAt: new Date(),
+      });
+      const sid = randomBytes(32).toString('base64url');
+      sids.push(sid);
+      await db.getRepository(Session).insert({
+        tokenHash: createHash('sha256').update(sid).digest('base64url'),
+        userId: id,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    }
+  });
+
+  afterAll(async () => {
+    if (formIds.length) await db.getRepository(Form).delete(formIds);
+    await app.get(FilesService).sweep();
+    await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
+    await app.close();
+    await rm(storage, { recursive: true, force: true });
+  });
+
+  const call = (
+    method: 'get' | 'post' | 'patch' | 'delete',
+    path: string,
+    sid = sids[0],
+  ) =>
+    request(app.getHttpServer())
+      [method](`/api/v1${path}`)
+      .set('Cookie', `__Host-sid=${sid}`)
+      .set('X-CSRF-Token', csrfToken(sid));
+
+  const createForm = async () => {
+    const res = await call('post', '/forms')
+      .send({ title: '파일 폼' })
+      .expect(201);
+    formIds.push(res.body.data.id);
+    return res.body.data.id as number;
+  };
+
+  it('표지를 올려 폼에 연결하고, 이미지가 아니면 거절한다', async () => {
+    const formId = await createForm();
+    const bad = await call('post', `/forms/${formId}/cover`)
+      .attach('file', Buffer.from('<svg/>'), 'a.png')
+      .expect(400);
+    expect(bad.body.error.code).toBe('FILE_NOT_ALLOWED');
+    await call('post', `/forms/${formId}/cover`, sids[1])
+      .attach('file', PNG, 'a.png')
+      .expect(404);
+
+    const { fileId, url } = (
+      await call('post', `/forms/${formId}/cover`)
+        .attach('file', PNG, 'a.png')
+        .expect(201)
+    ).body.data;
+    const detail = await call('get', `/forms/${formId}`).expect(200);
+    await call('patch', `/forms/${formId}`)
+      .set('If-Match', detail.headers.etag)
+      .send({ coverFileId: randomUUID() })
+      .expect(400);
+    const patched = await call('patch', `/forms/${formId}`)
+      .set('If-Match', detail.headers.etag)
+      .send({ coverFileId: fileId })
+      .expect(200);
+    expect(patched.body.data.cover).toEqual({ fileId, url });
+    const image = await call('get', `/files/${fileId}`, sids[1]).expect(200);
+    expect(image.headers['content-type']).toBe('image/png');
+    expect(image.headers['content-disposition']).toMatch(/^inline/);
+  });
+
+  const publishFileForm = async (settings?: object, validation?: object) => {
+    const formId = await createForm();
+    const { id: sectionId } = (
+      await call('post', `/forms/${formId}/sections`)
+        .send({ title: '섹션', order: 0 })
+        .expect(201)
+    ).body.data;
+    const { id: questionId } = (
+      await call('post', `/forms/${formId}/questions`)
+        .send({
+          sectionId,
+          type: 'FILE',
+          title: '과제',
+          required: true,
+          validation,
+          order: 0,
+        })
+        .expect(201)
+    ).body.data;
+    if (settings) await changeSettings(formId, settings);
+    await call('patch', `/forms/${formId}/status`)
+      .send({ action: 'PUBLISH' })
+      .expect(200);
+    return {
+      formId,
+      upload: (name: string, body = Buffer.from('내용')) =>
+        call('post', `/forms/${formId}/respond/files`, sids[1])
+          .field('questionId', String(questionId))
+          .attach('file', body, name),
+      submit: (ids: string[], sid = sids[1]) =>
+        call('post', `/forms/${formId}/responses`, sid)
+          .set('Idempotency-Key', randomUUID())
+          .send({ version: 1, answers: [{ questionId, value: ids }] }),
+    };
+  };
+  const changeSettings = async (formId: number, settings: object) => {
+    const detail = await call('get', `/forms/${formId}`).expect(200);
+    await call('patch', `/forms/${formId}/settings`)
+      .set('If-Match', detail.headers.etag)
+      .send(settings)
+      .expect(200);
+  };
+
+  it('응답 파일은 제출해야 붙고 올린 사람과 관리자만 받는다', async () => {
+    const { formId, upload, submit } = await publishFileForm();
+
+    await upload('virus.exe').expect(400);
+    const big = await upload('a.pdf', Buffer.alloc(20 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    expect(big.body.error.code).toBe('FILE_TOO_LARGE');
+
+    // 하나만 받는 질문은 새 파일로 바뀐다
+    const old = (await upload('old.pdf').expect(201)).body.data.fileId;
+    const { fileId, name } = (await upload('과제.pdf').expect(201)).body.data;
+    expect(name).toBe('과제.pdf');
+    await call('get', `/files/${old}`, sids[1]).expect(404);
+    await call('get', `/files/${fileId}`).expect(404); // 제출 전에는 OWNER도 못 본다
+
+    await submit([fileId], sids[0]).expect(400); // 남이 올린 파일
+    await submit([old]).expect(400);
+    await submit([fileId]).expect(201);
+
+    const file = await call('get', `/files/${fileId}`).expect(200);
+    expect(file.headers['content-disposition']).toMatch(/^attachment/);
+    await upload('late.pdf').expect(409);
+    await call('delete', `/files/${fileId}`, sids[1]).expect(404);
+
+    // 제출한 파일은 정리해도 남고, 쓰지 않는 표지는 지워진다
+    const unused = (
+      await call('post', `/forms/${formId}/cover`)
+        .attach('file', PNG, 'b.png')
+        .expect(201)
+    ).body.data.fileId;
+    await app.get(FilesService).sweep(new Date(Date.now() + 2 * 86_400_000));
+    const files = db.getRepository(StoredFile);
+    expect(await files.existsBy({ id: fileId })).toBe(true);
+    expect(await files.existsBy({ id: unused })).toBe(false);
+  });
+
+  it('여러 개를 받는 질문은 넘치면 거절하고, 지운 뒤 다시 올린다', async () => {
+    const { upload, submit } = await publishFileForm(undefined, {
+      maxFiles: 2,
+    });
+    const id = async (name: string) =>
+      (await upload(name).expect(201)).body.data.fileId as string;
+    const a = await id('a.pdf');
+    const b = await id('b.pdf');
+    const full = await upload('c.pdf').expect(409);
+    expect(full.body.error.code).toBe('FILE_LIMIT_EXCEEDED');
+    expect(
+      full.body.error.details.map((f: { fileId: string }) => f.fileId).sort(),
+    ).toEqual([a, b].sort());
+    await call('delete', `/files/${b}`).expect(404); // 남의 파일
+    await call('delete', `/files/${b}`, sids[1]).expect(204);
+    await submit([a, await id('c.pdf')]).expect(201);
+  });
+
+  it('익명 폼은 관리자에게 파일 이름을 숨기고, 비연결이면 저장도 하지 않는다', async () => {
+    const name = '1202홍길동.pdf';
+    const files = db.getRepository(StoredFile);
+    const respond = async (settings?: object) => {
+      const { formId, upload, submit } = await publishFileForm(settings);
+      const { fileId } = (await upload(name).expect(201)).body.data;
+      await submit([fileId]).expect(201);
+      return { formId, fileId };
+    };
+    const shown = async (fileId: string) => {
+      const res = await call('get', `/files/${fileId}`).expect(200);
+      expect(res.headers['last-modified']).toBeUndefined();
+      return decodeURIComponent(res.headers['content-disposition']);
+    };
+
+    const named = await respond();
+    expect(await shown(named.fileId)).toContain(name);
+    // 응답을 받은 뒤 익명으로 바꿔도 숨긴다
+    await changeSettings(named.formId, { anonymity: 'CREATOR_ANONYMOUS' });
+    expect(await shown(named.fileId)).toMatch(/filename="?file\.pdf/);
+
+    const { fileId } = await respond({ anonymity: 'UNLINKED' });
+    expect(await shown(fileId)).toMatch(/filename="?file\.pdf/);
+    expect(await files.findOneBy({ id: fileId })).toMatchObject({
+      name: 'file.pdf',
+      uploaderId: null,
+    });
+  });
+
+  it('저장소가 실패하면 행을 남기지 않고, 못 지운 파일은 다음에 다시 지운다', async () => {
+    const files = db.getRepository(StoredFile);
+    const disk = app.get(StorageDisk);
+    const { formId, upload } = await publishFileForm();
+    const put = vi.spyOn(disk, 'put').mockRejectedValueOnce(new Error('disk'));
+    await upload('a.pdf').expect(500);
+    put.mockRestore();
+    expect(await files.countBy({ formId })).toBe(0);
+
+    const { fileId } = (await upload('a.pdf').expect(201)).body.data;
+    const later = new Date(Date.now() + 2 * 86_400_000);
+    const del = vi
+      .spyOn(disk, 'delete')
+      .mockRejectedValueOnce(new Error('disk'));
+    await app.get(FilesService).sweep(later);
+    del.mockRestore();
+    expect(await files.existsBy({ id: fileId })).toBe(true);
+    await app.get(FilesService).sweep(later);
+    expect(await files.existsBy({ id: fileId })).toBe(false);
+  });
+});

@@ -18,6 +18,7 @@ export const updateFormSchema = z
   .strictObject({
     title: title.optional(),
     description: description.nullish(),
+    coverFileId: z.uuid().nullish(),
   })
   .refine((v) => Object.keys(v).length > 0, '수정할 값이 없습니다');
 export type UpdateForm = z.infer<typeof updateFormSchema>;

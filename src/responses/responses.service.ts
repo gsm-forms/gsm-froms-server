@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
+import { attachFiles } from '../files/attach-files.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
@@ -22,7 +23,7 @@ import type { Submit } from './responses.schema.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-const alreadySubmitted = () =>
+export const alreadySubmitted = () =>
   new ConflictException({
     code: 'ALREADY_SUBMITTED',
     message: '이미 제출한 폼입니다',
@@ -112,6 +113,16 @@ export class ResponsesService {
           submittedAt: new Date(),
         });
         await tx.insert(FormResponse, response);
+        const types = new Map(content.questions.map((q) => [q.id, q.type]));
+        for (const { questionId, value } of answers) {
+          if (types.get(questionId) !== 'FILE') continue;
+          await attachFiles(
+            tx,
+            { formId, questionId, uploaderId: user.id },
+            value as string[],
+            response,
+          );
+        }
         return toReceipt(response);
       })
       .catch((error: unknown) => {
@@ -128,7 +139,7 @@ export class ResponsesService {
   }
 
   /** 지금 이 사용자가 응답할 수 있는 폼인지 확인하고 최신 게시 버전을 돌려준다 */
-  private async open(tx: EntityManager, user: User, form: Form | null) {
+  async open(tx: EntityManager, user: User, form: Form | null) {
     if (!form) throw formNotFound();
     const latest = await tx.findOne(FormVersion, {
       where: { formId: form.id },

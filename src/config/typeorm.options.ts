@@ -3,6 +3,7 @@ import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DiscordLink } from '../discord/discord-link.entity.js';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import { Session } from '../auth/session.entity.js';
+import { StoredFile } from '../files/file.entity.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormSection } from '../questions/form-section.entity.js';
@@ -53,6 +54,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormResponse,
       FormSubmission,
       DiscordLink,
+      StoredFile,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만

@@ -14,6 +14,7 @@ import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
+import { toCover } from '../forms/form.view.js';
 import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
@@ -285,7 +286,9 @@ export class PublishingService {
         message: '제목과 질문이 있어야 게시할 수 있습니다',
       });
     }
+    const cover = toCover(form);
     return {
+      ...(cover && { cover }),
       title: form.title,
       description: form.description,
       sections: sections.map(toSection),
