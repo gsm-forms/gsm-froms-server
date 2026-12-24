@@ -1,8 +1,9 @@
 import type { EntityManager } from 'typeorm';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { ROSTER_JOIN } from '../roster/roster-match.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 
-/** 제출한 학생의 roster id. 응답 자격 확인과 같이 학번+이름으로 잇는다 */
+/** 제출한 학생의 roster id */
 export async function submittedStudentIds(
   tx: EntityManager,
   formId: number,
@@ -10,11 +11,7 @@ export async function submittedStudentIds(
   const rows = await tx
     .createQueryBuilder(FormSubmission, 's')
     .innerJoin('s.user', 'u')
-    .innerJoin(
-      RosterStudent,
-      'r',
-      'r.studentNumber = u.studentNumber AND r.name = u.name AND r.active = true',
-    )
+    .innerJoin(RosterStudent, 'r', ROSTER_JOIN)
     .select('r.id', 'id')
     .where('s.formId = :formId', { formId })
     .getRawMany<{ id: number }>();

@@ -196,6 +196,35 @@ describe('Responses (e2e)', () => {
     expect(removed.body.error.code).toBe('HAS_RESPONSES');
   });
 
+  it('프로필의 학번·이름이 옛 값이어도 DataGSM 학생 id로 대상을 확인한다', async () => {
+    const { formId, body } = await publish();
+    await call('put', `/forms/${formId}/audience`)
+      .send({ type: 'CUSTOM', studentIds: [studentIds[0]] })
+      .expect(200);
+    const users = db.getRepository(User);
+    const me = { datagsmId: DATAGSM_ID };
+    const stale = { studentNumber: 3999, name: '옛이름' };
+    // id가 다르면 학번+이름이 맞아도 그 학생이 아니다
+    await users.update(me, { datagsmStudentId: '1' });
+    await call('get', `/forms/${formId}/respond`).expect(403);
+    await users.update(me, {
+      ...stale,
+      datagsmStudentId: String(Number(DATAGSM_ID) + 1),
+    });
+    await submit(formId, randomUUID(), body).expect(201);
+    // 제출자 집계도 id로 잇는다
+    const preview = await call(
+      'get',
+      `/forms/${formId}/audience/preview?type=GRADE&grades=2`,
+    ).expect(200);
+    expect(preview.body.data.alreadySubmittedRemoved).toBe(1);
+    await users.update(me, {
+      studentNumber: 1101,
+      name: '응답학생1',
+      datagsmStudentId: null,
+    });
+  });
+
   it('익명 비연결 폼은 응답에 응답자를 남기지 않는다', async () => {
     const { formId, body } = await publish({ anonymity: 'UNLINKED' });
     const res = await submit(formId, randomUUID(), body).expect(201);

@@ -10,6 +10,7 @@ import { DataSource, type EntityManager, In } from 'typeorm';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
+import { isSameStudent, rosterWhere } from '../roster/roster-match.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
@@ -59,10 +60,7 @@ export class CollaboratorsService {
         active: true,
       });
       if (!student) throw new NotFoundException('학생을 찾을 수 없습니다');
-      if (
-        student.studentNumber === user.studentNumber &&
-        student.name === user.name
-      ) {
+      if (isSameStudent(student, user)) {
         throw new BadRequestException('자기 자신은 초대할 수 없습니다');
       }
       const existing = await tx.findOneBy(FormInvitation, {
@@ -198,14 +196,12 @@ export class CollaboratorsService {
     );
   }
 
-  /** 로그인 계정의 roster id. 제출 확인(submittedStudentIds)과 같이 학번+이름으로 잇는다 */
+  /** 로그인 계정의 roster id */
   private async studentIds(user: User): Promise<number[]> {
     if (ineligibleReason(user)) return [];
-    const rows = await this.dataSource.getRepository(RosterStudent).findBy({
-      studentNumber: user.studentNumber!,
-      name: user.name!,
-      active: true,
-    });
+    const rows = await this.dataSource
+      .getRepository(RosterStudent)
+      .findBy(rosterWhere(user));
     return rows.map((r) => r.id);
   }
 

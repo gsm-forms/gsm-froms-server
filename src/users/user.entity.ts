@@ -28,6 +28,10 @@ export class User {
   @Column({ type: 'bigint', unsigned: true })
   datagsmId: string;
 
+  // DataGSM 학생 id. 명단(roster_students.datagsmId)과 잇는다. 교사는 없다
+  @Column({ type: 'bigint', unsigned: true, nullable: true })
+  datagsmStudentId: string | null;
+
   @Column({ type: 'varchar', length: 255 })
   email: string;
 
