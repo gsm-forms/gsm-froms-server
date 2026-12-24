@@ -7,5 +7,6 @@ import { PublishingService } from './publishing.service.js';
   imports: [FormsModule],
   controllers: [PublishingController],
   providers: [PublishingService],
+  exports: [PublishingService], // 결과 공개 설정이 같은 잠금·If-Match 규칙을 쓴다
 })
 export class PublishingModule {}

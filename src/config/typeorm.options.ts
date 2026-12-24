@@ -19,6 +19,7 @@ import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { FormInvitation } from '../collaborators/form-invitation.entity.js';
+import { ResultExport } from '../results/result-export.entity.js';
 import { NotificationSetting } from '../notifications/notification-setting.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
@@ -63,6 +64,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       CanceledResponse,
       DiscordLink,
       FormInvitation,
+      ResultExport,
       Notification,
       NotificationSetting,
       FormReport,

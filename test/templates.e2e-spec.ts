@@ -178,7 +178,13 @@ describe('Templates (e2e)', () => {
     // 기간은 옮기지 않는다
     const original = {
       ...(await shape(source)),
-      settings: { ...settings, openAt: null, closeAt: null, editUntil: null },
+      settings: {
+        ...settings,
+        openAt: null,
+        closeAt: null,
+        editUntil: null,
+        resultPublishAt: null,
+      },
     };
 
     const copy = (await call('post', `/forms/${source}/duplicate`).expect(201))

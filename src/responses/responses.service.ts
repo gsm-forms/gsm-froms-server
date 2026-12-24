@@ -19,12 +19,10 @@ import { decrypt, encrypt } from '../auth/token-cipher.js';
 import type { Env } from '../config/env.schema.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
-import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { effectiveStatus } from '../publishing/publishing.rules.js';
+import { isTargeted } from '../publishing/targeted.js';
 import { Page } from '../http/page.js';
-import { RosterStudent } from '../roster/roster-student.entity.js';
-import { ineligibleReason } from '../users/profile.js';
 import { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
 import { FormDraft } from './form-draft.entity.js';
@@ -383,25 +381,12 @@ export class ResponsesService {
         423,
       );
     }
-    if (ineligibleReason(user) || !(await this.targeted(tx, user, form.id))) {
+    if (!(await isTargeted(tx, user, form.id))) {
       throw new ForbiddenException({
         code: 'NOT_ELIGIBLE',
         message: '이 폼의 응답 대상이 아닙니다',
       });
     }
     return latest;
-  }
-
-  private async targeted(tx: EntityManager, user: User, formId: number) {
-    const audience = await tx.findOneBy(FormAudience, { formId });
-    // 전교생 대상은 명단 저장 뒤에 들어온 학생도 받는다
-    if (!audience || audience.type === 'ALL') return true;
-    // shortcut: 계정과 명단을 잇는 id가 없어 학번+이름으로 찾는다. DataGSM 학생 id를 저장하면 그것으로 바꾼다
-    const student = await tx.findOneBy(RosterStudent, {
-      active: true,
-      studentNumber: user.studentNumber!,
-      name: user.name!,
-    });
-    return !!student && audience.studentIds.includes(student.id);
   }
 }

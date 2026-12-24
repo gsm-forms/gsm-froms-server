@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -85,9 +86,9 @@ export class PublishingService {
     user: User,
     formId: number,
     revision: number | null,
-    dto: Settings,
+    dto: Settings & { resultPublishAt?: Date | null },
   ) {
-    await this.access.require(formId, user, 'OWNER', 'EDITOR');
+    const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
     if (revision === null) {
       throw new HttpException(
         {
@@ -105,6 +106,19 @@ export class PublishingService {
           message:
             '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
         });
+      }
+      // 설정 전체를 그대로 다시 보내는 편집자는 막지 않는다
+      if (
+        role !== 'OWNER' &&
+        dto.resultVisibility !== undefined &&
+        dto.resultVisibility !== form.resultVisibility
+      ) {
+        throw new ForbiddenException(
+          '결과 공개 설정은 소유자만 바꿀 수 있습니다',
+        );
+      }
+      if (dto.resultVisibility === 'PRIVATE') {
+        dto = { ...dto, resultPublishAt: null };
       }
       const now = new Date();
       if (dto.closeAt && dto.closeAt <= now) {
