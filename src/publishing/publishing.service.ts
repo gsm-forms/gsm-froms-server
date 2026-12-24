@@ -17,6 +17,7 @@ import { loadContent } from '../forms/form-content.js';
 import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
@@ -51,6 +52,14 @@ export class PublishingService {
       const latest = await this.latestVersion(tx, formId);
       let version = latest?.version ?? null;
       if (next.status === 'PUBLISHED' || next.status === 'SCHEDULED') {
+        // 운영자가 신고로 정지한 폼은 신고가 기각될 때까지 다시 열 수 없다
+        if (await tx.existsBy(FormReport, { formId, status: 'SUSPENDED' })) {
+          throw new ConflictException({
+            code: 'FORM_SUSPENDED',
+            message:
+              '신고 처리로 정지된 폼입니다. 서비스 운영자에게 문의해 주세요',
+          });
+        }
         const content = await this.snapshot(tx, form);
         if (!latest || !isDeepStrictEqual(latest.content, content)) {
           version = (version ?? 0) + 1;
