@@ -7,7 +7,6 @@ import {
 import {
   BadGatewayException,
   ConflictException,
-  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -19,6 +18,7 @@ import { type Lock, Locks } from '@nestjs/locks';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { requireOperator, requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { RosterStudent } from './roster-student.entity.js';
 import { RosterSync } from './roster-sync.entity.js';
@@ -64,7 +64,7 @@ export class RosterService {
 
   /** 학생 명단 */
   async status(user: User) {
-    this.requireStudent(user);
+    requireStudent(user);
     let latest = await this.syncs.findOne({ where: {}, order: { id: 'DESC' } });
     if (
       latest?.state === 'SYNCING' &&
@@ -97,7 +97,7 @@ export class RosterService {
 
   /** 첫 페이지를 받아 보고 나머지는 뒤에서 이어서 받는다. 한도·연결 오류는 여기서 바로 돌려준다 */
   async startSync(user: User): Promise<{ syncId: number }> {
-    this.requireOperator(user);
+    requireOperator(user, this.config.get('OPERATOR_EMAILS', { infer: true }));
     const client = this.openApi();
     const lock = await this.locks.acquire(LOCK_KEY);
     if (!lock) {
@@ -220,7 +220,7 @@ export class RosterService {
 
   /** 이름 또는 학번으로 찾는다. 이름·학번만 돌려준다 */
   async search(user: User, query: SearchStudents) {
-    this.requireStudent(user);
+    requireStudent(user);
     if (!this.searchLimit.take(user.id)) {
       throw new HttpException(
         {
@@ -255,19 +255,6 @@ export class RosterService {
       name,
       studentNumber,
     }));
-  }
-
-  private requireStudent(user: User) {
-    if (user.objectType !== 'STUDENT') {
-      throw new ForbiddenException('학생만 사용할 수 있습니다');
-    }
-  }
-
-  private requireOperator(user: User) {
-    const operators = this.config.get('OPERATOR_EMAILS', { infer: true });
-    if (!operators.includes(user.email)) {
-      throw new ForbiddenException('서비스 운영자만 사용할 수 있습니다');
-    }
   }
 
   private openApi() {

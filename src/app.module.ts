@@ -13,6 +13,7 @@ import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { ResponsesModule } from './responses/responses.module.js';
 import { ResultsModule } from './results/results.module.js';
 import { RosterModule } from './roster/roster.module.js';
@@ -41,6 +42,7 @@ import { UsersModule } from './users/users.module.js';
     ResponsesModule,
     ResultsModule,
     CollaboratorsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [

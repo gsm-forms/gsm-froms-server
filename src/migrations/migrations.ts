@@ -12,6 +12,7 @@ import { DiscordLinks1798100000000 } from './1798100000000-DiscordLinks.js';
 import { Notifications1798108505802 } from './1798108505802-Notifications.js';
 import { FormInvitations1798108533389 } from './1798108533389-FormInvitations.js';
 import { Drafts1798108541453 } from './1798108541453-Drafts.js';
+import { FormReports1798108556892 } from './1798108556892-FormReports.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
 export const migrations = [
@@ -29,4 +30,5 @@ export const migrations = [
   Notifications1798108505802,
   FormInvitations1798108533389,
   Drafts1798108541453,
+  FormReports1798108556892,
 ];

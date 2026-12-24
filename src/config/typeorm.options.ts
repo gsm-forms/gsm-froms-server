@@ -20,6 +20,7 @@ import { FormSubmission } from '../responses/form-submission.entity.js';
 import { FormInvitation } from '../collaborators/form-invitation.entity.js';
 import { NotificationSetting } from '../notifications/notification-setting.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { User } from '../users/user.entity.js';
 import type { Env } from './env.schema.js';
@@ -63,6 +64,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormInvitation,
       Notification,
       NotificationSetting,
+      FormReport,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만
