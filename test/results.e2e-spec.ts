@@ -496,6 +496,37 @@ describe('Results (e2e)', () => {
     }
   });
 
+  it('답이 커도 결과 목록과 내보내기가 제출 순서로 나온다', async () => {
+    const { formId, body } = await publish();
+    // MySQL이 답(JSON)을 함께 정렬하면 sort_buffer를 넘는 크기
+    const value = '가'.repeat(400_000);
+    const ids = ['c', 'a', 'b'].map((c) => c.repeat(64));
+    await db.getRepository(FormResponse).insert(
+      ids.map((id, i) => ({
+        id,
+        formId,
+        version: 1,
+        respondentId: null,
+        answers: [{ ...body.answers[0], value }],
+        requestHash: '0'.repeat(64),
+        // 뒤의 둘은 같은 시각이라 id 순
+        submittedAt: new Date(Date.UTC(2026, 0, Math.min(i, 1) + 1)),
+      })),
+    );
+    const order = async (sort: string) => {
+      const res = await results(formId, `responses?sort=${sort}`).expect(200);
+      return res.body.data.map((r: { responseId: string }) => r.responseId[0]);
+    };
+    expect(await order('submittedAt,asc')).toEqual(['c', 'a', 'b']);
+    expect(await order('submittedAt,desc')).toEqual(['a', 'b', 'c']);
+    const { exportId } = (await requestExport(formId).expect(202)).body.data;
+    try {
+      await file(formId, exportId).expect(200);
+    } finally {
+      await db.getRepository(ResultExport).delete({ formId });
+    }
+  });
+
   it('작성자 익명 폼은 응답 5개부터 이름 없이 내보낸다', async () => {
     const { formId, body } = await publish({ anonymity: 'CREATOR_ANONYMOUS' });
     await submit(formId, randomUUID(), body).expect(201);

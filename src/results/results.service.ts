@@ -65,6 +65,11 @@ const search = (
   );
 };
 
+// DB에서 정렬하면 답(JSON)까지 sort_buffer에 올라 큰 응답에서 'Out of sort memory'가 난다
+const bySubmitted = (a: FormResponse, b: FormResponse) =>
+  a.submittedAt.getTime() - b.submittedAt.getTime();
+const byId = (a: FormResponse, b: FormResponse) => a.id.localeCompare(b.id);
+
 // 익명 폼은 respondent 자체를 담지 않는다
 const toRow = (
   { id, version, respondent, submittedAt, answers }: FormResponse,
@@ -101,11 +106,9 @@ export class ResultsService {
       const all = await tx.find(FormResponse, {
         relations: { respondent: named },
         where: { formId },
-        order: {
-          submittedAt: query.sort === 'submittedAt,asc' ? 'ASC' : 'DESC',
-          id: 'ASC',
-        },
       });
+      const direction = query.sort === 'submittedAt,asc' ? 1 : -1;
+      all.sort((a, b) => direction * bySubmitted(a, b) || byId(a, b));
       const versions = await tx.findBy(FormVersion, { formId });
       const found = search(versions, all, query, named);
       const rows = found.slice((page - 1) * size, page * size).map((r) => {
@@ -367,8 +370,8 @@ export class ResultsService {
     const responses = await tx.find(FormResponse, {
       relations: { respondent: job.named },
       where: { formId, submittedAt: LessThanOrEqual(job.createdAt) },
-      order: { submittedAt: 'ASC', id: 'ASC' },
     });
+    responses.sort((a, b) => bySubmitted(a, b) || byId(a, b));
     const rows = search(versions, responses, job.filter ?? {}, job.named);
     if (!job.named && rows.length < MIN_GROUP) {
       throw exportNotAllowed(
