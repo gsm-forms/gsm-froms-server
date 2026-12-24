@@ -3,7 +3,7 @@ import type { VersionContent } from '../publishing/form-version.entity.js';
 import type { Answer } from '../responses/form-response.entity.js';
 
 type Question = VersionContent['questions'][number];
-type Cell = string | number;
+export type Cell = string | number;
 type ExportRow = {
   version: number;
   answers: Answer[];

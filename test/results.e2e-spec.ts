@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { DiscordLink } from './../src/discord/discord-link.entity.js';
 import { csrfToken } from './../src/auth/csrf.js';
@@ -17,6 +17,7 @@ import { FormReport } from './../src/reports/form-report.entity.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
 import { ResultExport } from './../src/results/result-export.entity.js';
+import { ResultsService } from './../src/results/results.service.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
@@ -522,6 +523,41 @@ describe('Results (e2e)', () => {
     const { exportId } = (await requestExport(formId).expect(202)).body.data;
     try {
       await file(formId, exportId).expect(200);
+    } finally {
+      await db.getRepository(ResultExport).delete({ formId });
+    }
+  });
+
+  it('요청한 뒤에 다시 게시해 수정·취소해도 요청한 시점의 답을 내려받는다', async () => {
+    const { formId, body } = await publish({ allowEdit: true });
+    await submit(formId, randomUUID(), body).expect(201);
+    const { exportId } = (await requestExport(formId).expect(202)).body.data;
+    const answers = [{ ...body.answers[0], value: '고친 답' }];
+    try {
+      await status(formId, { action: 'PAUSE' }).expect(200);
+      await status(formId, { action: 'RESUME' }).expect(200);
+      await call('put', `/forms/${formId}/responses/me`)
+        .send({ answers })
+        .expect(200);
+      const edited = await file(formId, exportId).expect(200);
+      expect(edited.text).toContain('"답"');
+      expect(edited.text).not.toContain('고친 답');
+
+      await call('delete', `/forms/${formId}/responses/me`).expect(204);
+      const canceled = await file(formId, exportId).expect(200);
+      expect(canceled.text).toBe(edited.text);
+
+      const exports = db.getRepository(ResultExport);
+      await exports.update(exportId, { expiresAt: new Date(0) });
+      await app.get(ResultsService).clearExpiredSnapshots();
+      const cleared = { id: exportId, snapshot: IsNull() };
+      expect(await exports.existsBy(cleared)).toBe(true);
+      // 저장본이 없으면(이 열이 생기기 전의 요청) 만료 전이어도 410
+      await exports.update(exportId, {
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      await call('get', `/forms/${formId}/exports/${exportId}`).expect(410);
+      await file(formId, exportId).expect(410);
     } finally {
       await db.getRepository(ResultExport).delete({ formId });
     }

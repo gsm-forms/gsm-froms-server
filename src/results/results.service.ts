@@ -6,8 +6,15 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'node:crypto';
-import { DataSource, type EntityManager, LessThanOrEqual } from 'typeorm';
+import {
+  DataSource,
+  type EntityManager,
+  IsNull,
+  LessThanOrEqual,
+  Not,
+} from 'typeorm';
 import { linkedStudents } from '../discord/linked-students.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
@@ -40,6 +47,12 @@ const notPublic = () =>
   new ForbiddenException({
     code: 'RESULT_NOT_PUBLIC',
     message: '공개된 결과가 아닙니다',
+  });
+
+const exportExpired = () =>
+  new GoneException({
+    code: 'EXPORT_EXPIRED',
+    message: '파일의 다운로드 기간이 만료됐어요',
   });
 
 const exportNotAllowed = (message: string) =>
@@ -306,7 +319,7 @@ export class ResultsService {
         createdAt,
         expiresAt: new Date(createdAt.getTime() + EXPORT_TTL_MS),
       });
-      const { versions } = await this.exportRows(tx, form, job);
+      const { versions, rows } = await this.exportRows(tx, form, job);
       const known = new Set(
         versions.flatMap((v) => v.content.questions.map((q) => q.id)),
       );
@@ -317,6 +330,8 @@ export class ResultsService {
           message: '이 폼에 없는 질문입니다',
         });
       }
+      // shortcut: 만료 전까지 요청마다 표 전체를 DB에 둔다. 요청이 잦아 용량이 문제되면 파일 저장소로 옮긴다
+      job.snapshot = toTable(versions, rows, job.named, job.columns);
       await tx.insert(ResultExport, job);
       this.logger.log(
         `내보내기 요청 export=${job.id} form=${formId} user=${user.id}`,
@@ -327,21 +342,26 @@ export class ResultsService {
 
   async exportStatus(user: User, formId: number, exportId: string) {
     const { expiresAt } = await this.findExport(user, formId, exportId);
-    // 파일은 내려받을 때 만들어 항상 준비돼 있다
+    // 표는 요청할 때 저장해 항상 준비돼 있다
     return { status: 'READY', expiresAt };
   }
 
   async exportFile(user: User, formId: number, exportId: string) {
     const job = await this.findExport(user, formId, exportId);
-    const { versions, rows } = await this.dataSource.transaction(async (tx) =>
-      this.exportRows(tx, await this.form(tx, formId), job),
+    this.assertExportable(
+      await this.form(this.dataSource.manager, formId),
+      job,
     );
-    const table = toTable(versions, rows, job.named, job.columns);
+    const exports = this.dataSource.getRepository(ResultExport);
+    // 권한 확인 뒤에 만료 정리가 돌았을 수 있다
+    const { snapshot: table } = await exports.findOneOrFail({
+      select: { id: true, snapshot: true },
+      where: { id: job.id },
+    });
+    if (!table) throw exportExpired();
     const body = job.format === 'CSV' ? toCsv(table) : await toXlsx(table);
     // 파일을 다 만든 뒤, 내주기 전에 기록한다
-    await this.dataSource
-      .getRepository(ResultExport)
-      .update(job.id, { downloadedAt: new Date() });
+    await exports.update(job.id, { downloadedAt: new Date() });
     this.logger.log(
       `내보내기 다운로드 export=${job.id} form=${formId} user=${user.id}`,
     );
@@ -351,25 +371,30 @@ export class ResultsService {
     };
   }
 
-  /**
-   * 요청한 시각까지의 게시 버전과 응답. 요청할 때와 내려받을 때 같은 규칙으로 막는다.
-   * shortcut: 파일을 저장하지 않고 다시 만든다. 응답 수정·취소(RESP-03)가 생기면 요청 때 저장한다
-   */
-  private async exportRows(tx: EntityManager, form: Form, job: ResultExport) {
+  @Interval(60 * 60 * 1000)
+  async clearExpiredSnapshots() {
+    await this.dataSource
+      .getRepository(ResultExport)
+      .update({ expiresAt: LessThanOrEqual(new Date()) }, { snapshot: null });
+  }
+
+  /** 요청할 때와 내려받을 때 같은 규칙으로 막는다 */
+  private assertExportable(form: Form, job: ResultExport) {
     if (form.anonymity === 'UNLINKED') {
       throw exportNotAllowed('익명 비연결 폼은 내보낼 수 없습니다');
     }
     if (job.named !== (form.anonymity === 'NAMED')) {
       throw exportNotAllowed('익명 설정이 바뀌었습니다. 다시 요청해 주세요');
     }
+  }
+
+  private async exportRows(tx: EntityManager, form: Form, job: ResultExport) {
+    this.assertExportable(form, job);
     const formId = form.id;
-    const versions = await tx.findBy(FormVersion, {
-      formId,
-      publishedAt: LessThanOrEqual(job.createdAt),
-    });
+    const versions = await tx.findBy(FormVersion, { formId });
     const responses = await tx.find(FormResponse, {
       relations: { respondent: job.named },
-      where: { formId, submittedAt: LessThanOrEqual(job.createdAt) },
+      where: { formId },
     });
     responses.sort((a, b) => bySubmitted(a, b) || byId(a, b));
     const rows = search(versions, responses, job.filter ?? {}, job.named);
@@ -384,15 +409,19 @@ export class ResultsService {
   /** 요청한 본인만, 지금도 권한이 있을 때 */
   private async findExport(user: User, formId: number, exportId: string) {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
-    const job = await this.dataSource
-      .getRepository(ResultExport)
-      .findOneBy({ id: exportId, formId, userId: user.id });
+    const exports = this.dataSource.getRepository(ResultExport);
+    const job = await exports.findOneBy({
+      id: exportId,
+      formId,
+      userId: user.id,
+    });
     if (!job) throw new NotFoundException('내보내기를 찾을 수 없습니다');
-    if (job.expiresAt <= new Date()) {
-      throw new GoneException({
-        code: 'EXPORT_EXPIRED',
-        message: '파일의 다운로드 기간이 만료됐어요',
-      });
+    // snapshot이 없는 것은 이 열이 생기기 전의 요청이라 다시 요청하게 한다
+    if (
+      job.expiresAt <= new Date() ||
+      !(await exports.existsBy({ id: job.id, snapshot: Not(IsNull()) }))
+    ) {
+      throw exportExpired();
     }
     return job;
   }
