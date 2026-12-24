@@ -9,6 +9,7 @@ import { Roster1797400000000 } from './1797400000000-Roster.js';
 import { Publishing1798005807604 } from './1798005807604-Publishing.js';
 import { Responses1798007252712 } from './1798007252712-Responses.js';
 import { DiscordLinks1798100000000 } from './1798100000000-DiscordLinks.js';
+import { Applications1798108476193 } from './1798108476193-Applications.js';
 import { Notifications1798108505802 } from './1798108505802-Notifications.js';
 import { FormInvitations1798108533389 } from './1798108533389-FormInvitations.js';
 import { Drafts1798108541453 } from './1798108541453-Drafts.js';
@@ -29,6 +30,7 @@ export const migrations = [
   Publishing1798005807604,
   Responses1798007252712,
   DiscordLinks1798100000000,
+  Applications1798108476193,
   Notifications1798108505802,
   FormInvitations1798108533389,
   Drafts1798108541453,

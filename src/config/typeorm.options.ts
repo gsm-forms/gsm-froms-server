@@ -1,4 +1,5 @@
 import type { DataSourceOptions } from 'typeorm';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DiscordLink } from '../discord/discord-link.entity.js';
 import { Template } from '../templates/template.entity.js';
@@ -63,6 +64,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormDraft,
       CanceledResponse,
       DiscordLink,
+      ApplicationReview,
       FormInvitation,
       ResultExport,
       Notification,
