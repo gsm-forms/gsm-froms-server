@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Repository } from 'typeorm';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import type { Env } from '../config/env.schema.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
 import { DiscordLink } from './discord-link.entity.js';
@@ -35,6 +36,7 @@ export class DiscordService {
     private readonly states: Repository<OidcState>,
     private readonly locks: Locks,
     private readonly config: ConfigService<Env, true>,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** 연동을 시작할 수 있는지 확인한다 */
@@ -101,8 +103,8 @@ export class DiscordService {
       linked: !!link,
       linkedAt: link?.linkedAt ?? null,
       inGuild,
-      // shortcut: 수신 설정 API가 생기기 전까지 연동하면 받는 것으로 본다
-      dmEnabled: !!link,
+      dmEnabled:
+        !!link && (await this.notifications.settings(userId)).discordDm,
     };
   }
 
