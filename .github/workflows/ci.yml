@@ -95,6 +95,21 @@ jobs:
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          scp docker-compose.prod.yml "$SERVER:gsm-forms/"
+          scp docker-compose.prod.yml .github/scripts/deploy.sh "$SERVER:gsm-forms/"
           echo "$TOKEN" | ssh "$SERVER" "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin"
-          ssh "$SERVER" "trap 'docker logout ghcr.io' EXIT; cd gsm-forms && IMAGE_TAG=$GITHUB_SHA docker compose --env-file .env.production -f docker-compose.prod.yml up -d --wait --wait-timeout 300"
+          ssh "$SERVER" "trap 'docker logout ghcr.io' EXIT; cd gsm-forms && IMAGE_TAG=$GITHUB_SHA bash deploy.sh"
+
+  # DEPLOY_WEBHOOK_URL(Discord 웹훅 주소)이 없으면 건너뛴다
+  notify:
+    needs: [build, image, deploy]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          WEBHOOK: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+        run: |
+          if [ -n "$WEBHOOK" ]; then
+            curl -fsS -H 'Content-Type: application/json' \
+              -d "{\"content\":\"main 배포 실패: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}" \
+              "$WEBHOOK"
+          fi
