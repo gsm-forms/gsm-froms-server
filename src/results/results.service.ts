@@ -19,6 +19,7 @@ import { effectiveStatus } from '../publishing/publishing.rules.js';
 import { PublishingService } from '../publishing/publishing.service.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { isTargeted } from '../publishing/targeted.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
@@ -268,6 +269,10 @@ export class ResultsService {
         form.resultVisibility === 'AFTER_CLOSE' &&
         !(user && (await isTargeted(tx, user, formId)))
       ) {
+        throw notPublic();
+      }
+      // 신고로 정지한 폼은 마감돼 있어도 기각 전까지 공개하지 않는다
+      if (await tx.existsBy(FormReport, { formId, status: 'SUSPENDED' })) {
         throw notPublic();
       }
       const versions = await tx.find(FormVersion, {

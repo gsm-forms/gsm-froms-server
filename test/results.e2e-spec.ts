@@ -13,6 +13,7 @@ import {
   type FormRole,
 } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
+import { FormReport } from './../src/reports/form-report.entity.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
 import { ResultExport } from './../src/results/result-export.entity.js';
@@ -287,6 +288,22 @@ describe('Results (e2e)', () => {
       .send({ type: 'CUSTOM', studentIds: [studentIds[1]] })
       .expect(200);
     await member().expect(403); // 응답 대상이 아님
+  });
+
+  it('신고로 정지한 폼은 기각 전까지 결과를 공개하지 않는다', async () => {
+    const { formId } = await publish();
+    await setVisibility(formId, { visibility: 'PUBLIC' });
+    await status(formId, { action: 'CLOSE' }).expect(200);
+    const read = () => call('get', `/forms/${formId}/results/public`);
+    const reports = db.getRepository(FormReport);
+    const { id } = await reports.save({ formId, reason: 'PRIVACY' as const });
+    await read().expect(200); // 처리 전 신고는 막지 않는다
+    await reports.update(id, { status: 'SUSPENDED' });
+    expect((await read().expect(403)).body.error.code).toBe(
+      'RESULT_NOT_PUBLIC',
+    );
+    await reports.update(id, { status: 'DISMISSED' });
+    await read().expect(200);
   });
 
   it('공개 예약은 생략하면 유지하고 null이나 비공개로 지운다', async () => {
