@@ -218,6 +218,9 @@ importers:
       '@themoment-team/datagsm-openapi':
         specifier: ^2.0.0
         version: 2.0.0
+      express:
+        specifier: ^5.3.0
+        version: 5.3.0(supports-color@7.2.0)
       mysql2:
         specifier: ^3.26.1
         version: 3.26.1(@types/node@24.19.4)

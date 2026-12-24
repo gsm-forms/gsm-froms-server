@@ -132,6 +132,40 @@ describe('Responses (e2e)', () => {
     };
   };
 
+  it('명세가 허용하는 크기의 본문은 받고, 넘으면 PAYLOAD_TOO_LARGE', async () => {
+    const answers = Array.from({ length: 200 }, (_, i) => ({
+      questionId: i + 1,
+      value: '\u0001'.repeat(5000), // JSON에서 글자당 6바이트인 최악의 경우
+    }));
+    const missing = '/forms/4294967295';
+    for (const req of [
+      call('put', `${missing}/respond/draft`).send({
+        answers,
+        baseDraftVersion: 0,
+      }),
+      call('post', `${missing}/responses`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ version: 1, answers }),
+      call('put', `${missing}/responses/me`).send({ answers }),
+      call('post', `${missing}/preview/responses`).send({
+        version: 1,
+        answers,
+      }),
+    ]) {
+      // 파싱과 검증을 통과해 폼 조회까지 간다
+      expect((await req).status).toBe(404);
+    }
+    const big = { title: 'x'.repeat(7 * 1024 * 1024) };
+    for (const req of [
+      call('put', `${missing}/respond/draft`).send(big),
+      // 다른 경로는 기본 한도 그대로
+      call('post', '/forms').send({ title: 'x'.repeat(200 * 1024) }),
+    ]) {
+      const res = await req.expect(413);
+      expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    }
+  });
+
   it('조회하고 한 번만 제출한다', async () => {
     const { formId, body } = await publish();
     const key = randomUUID();
