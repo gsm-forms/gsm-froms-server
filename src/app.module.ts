@@ -11,6 +11,7 @@ import { DiscordModule } from './discord/discord.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
 import { ResponsesModule } from './responses/responses.module.js';
 import { ResultsModule } from './results/results.module.js';
 import { RosterModule } from './roster/roster.module.js';
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module.js';
     PublishingModule,
     ResponsesModule,
     ResultsModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

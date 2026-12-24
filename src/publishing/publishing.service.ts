@@ -19,6 +19,7 @@ import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
+import { rosterUnverified } from '../roster/roster-state.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
 import type { User } from '../users/user.entity.js';
 import { FormAudience } from './form-audience.entity.js';
@@ -31,7 +32,7 @@ import {
   transition,
 } from './publishing.rules.js';
 import type { Audience, ChangeStatus, Settings } from './publishing.schema.js';
-import { toSettings } from './publishing.view.js';
+import { respondUrl, toSettings } from './publishing.view.js';
 import { submittedStudentIds } from './submitted-students.js';
 
 @Injectable()
@@ -182,10 +183,10 @@ export class PublishingService {
         message: '게시 중인 폼이 아닙니다',
       });
     }
-    const url = new URL(
-      `/forms/${formId}/respond`,
+    const url = respondUrl(
       this.config.get('FRONTEND_URL', { infer: true }),
-    ).href;
+      formId,
+    );
     // 외부 QR 서비스에 링크를 넘기지 않고 data: URL로 직접 만든다
     return { url, qrCodeUrl: await QRCode.toDataURL(url, { width: 512 }) };
   }
@@ -301,10 +302,7 @@ export class PublishingService {
   ): Promise<number[]> {
     // 마지막 동기화가 실패했어도 이전에 성공한 명단이 있으면 그것을 쓴다
     if (!(await tx.existsBy(RosterSync, { state: 'SUCCEEDED' }))) {
-      throw new ConflictException({
-        code: 'ROSTER_UNVERIFIED',
-        message: '학생 명단 동기화를 확인 중이에요. 잠시 후 다시 시도해 주세요',
-      });
+      throw rosterUnverified();
     }
     const active = { active: true };
     const where =

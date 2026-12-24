@@ -23,7 +23,8 @@ import type { User } from '../users/user.entity.js';
 import { RosterStudent } from './roster-student.entity.js';
 import { RosterSync } from './roster-sync.entity.js';
 import type { SearchStudents } from './roster.schema.js';
-import { escapeLike, RateLimiter, rosterStatus } from './roster.rules.js';
+import { rosterState } from './roster-state.js';
+import { escapeLike, RateLimiter } from './roster.rules.js';
 
 const PAGE_SIZE = 100;
 const SAVE_CHUNK = 500;
@@ -65,17 +66,13 @@ export class RosterService {
   /** 학생 명단 */
   async status(user: User) {
     this.requireStudent(user);
-    let latest = await this.syncs.findOne({ where: {}, order: { id: 'DESC' } });
-    if (
-      latest?.state === 'SYNCING' &&
-      (await this.failOrphaned(undefined, latest.id))
-    ) {
-      latest = await this.syncs.findOneBy({ id: latest.id });
-    }
-    const lastOk = await this.syncs.findOne({
-      where: { state: 'SUCCEEDED' },
+    const latest = await this.syncs.findOne({
+      where: {},
       order: { id: 'DESC' },
     });
+    if (latest?.state === 'SYNCING') {
+      await this.failOrphaned(undefined, latest.id);
+    }
     const rows = await this.students
       .createQueryBuilder('r')
       .select('r.grade', 'grade')
@@ -88,8 +85,7 @@ export class RosterService {
       countsByGrade[String(grade)] = Number(count);
     }
     return {
-      status: rosterStatus(latest?.state, !!lastOk),
-      syncedAt: lastOk?.finishedAt ?? null,
+      ...(await rosterState(this.syncs.manager)),
       totalCount: rows.reduce((sum, r) => sum + Number(r.count), 0),
       countsByGrade,
     };

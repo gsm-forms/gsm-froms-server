@@ -2,7 +2,6 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
-  HttpStatus,
   Injectable,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -11,7 +10,11 @@ import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
-import { effectiveStatus } from '../publishing/publishing.rules.js';
+import {
+  effectiveStatus,
+  formClosed,
+  isClosed,
+} from '../publishing/publishing.rules.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
@@ -137,12 +140,7 @@ export class ResponsesService {
     const status = effectiveStatus(form, new Date());
     // 게시한 적 없는 폼은 있는지도 알려주지 않는다
     if (!latest || status === 'DRAFT') throw formNotFound();
-    if (status === 'CLOSED' || status === 'ARCHIVED') {
-      throw new HttpException(
-        { code: 'FORM_CLOSED', message: '마감된 폼입니다' },
-        HttpStatus.GONE,
-      );
-    }
+    if (isClosed(status)) throw formClosed();
     if (status !== 'PUBLISHED') {
       throw new HttpException(
         { code: 'FORM_NOT_OPEN', message: '아직 응답을 받지 않는 폼입니다' },

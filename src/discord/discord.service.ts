@@ -22,6 +22,9 @@ import { DISCORD_PROVIDER } from './discord.provider.js';
 const upstreamError = (message = 'Discord 서버 참여를 확인하지 못했습니다') =>
   new BadGatewayException(message);
 
+export type DmResult =
+  'SENT' | 'DM_BLOCKED' | 'SEND_FAILED' | { retryAfter: number };
+
 @Injectable()
 export class DiscordService {
   private readonly logger = new Logger(DiscordService.name);
@@ -141,6 +144,56 @@ export class DiscordService {
       }
       throw error;
     }
+  }
+
+  /** 봇으로 DM을 보낸다. 호출 한도에 걸리면 몇 초 뒤에 다시 부를지 돌려준다 */
+  async sendDm(discordId: string, content: string): Promise<DmResult> {
+    const channel = await this.botPost('users/@me/channels', {
+      recipient_id: discordId,
+    });
+    if (typeof channel === 'string' || 'retryAfter' in channel) return channel;
+    const sent = await this.botPost(`channels/${channel.id}/messages`, {
+      content,
+      allowed_mentions: { parse: [] },
+    });
+    return typeof sent === 'string' || 'retryAfter' in sent ? sent : 'SENT';
+  }
+
+  private async botPost(
+    path: string,
+    body: object,
+  ): Promise<{ id: string } | Exclude<DmResult, 'SENT'>> {
+    const token = this.config.get('DISCORD_BOT_TOKEN', { infer: true });
+    if (!token) return 'SEND_FAILED';
+    // 응답을 못 받은 POST는 갔을 수도 있어 다시 보내지 않는다
+    const response = await fetch(`https://discord.com/api/v10/${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bot ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    }).catch((error: unknown) => {
+      this.logger.warn(`Discord 연결 실패: ${String(error)}`);
+      return null;
+    });
+    if (!response) return 'SEND_FAILED';
+    const json = (await response.json().catch(() => null)) as {
+      id?: string;
+      code?: number;
+      retry_after?: number; // 초
+    } | null;
+    if (response.ok && json?.id) return { id: json.id };
+    if (response.status === 429) {
+      const wait = json?.retry_after ?? response.headers.get('retry-after');
+      return { retryAfter: Number(wait) || 1 };
+    }
+    // 50007: DM을 받지 않는 사용자
+    if (json?.code === 50007) return 'DM_BLOCKED';
+    this.logger.warn(`Discord DM 실패: ${response.status} ${json?.code}`);
+    return 'SEND_FAILED';
   }
 
   private async isMember(discordId: string): Promise<boolean> {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
+import { RECIPIENT_STATUSES } from '../reminders/reminder-recipient.entity.js';
 
 const id = z.coerce.number().int().min(1).max(4294967295);
 
@@ -25,6 +26,7 @@ export type ListResponses = z.infer<typeof listResponsesSchema>;
 export const nonSubmittersSchema = z.object({
   grade: z.coerce.number().int().min(1).max(3).optional(),
   classNum: z.coerce.number().int().min(1).max(20).optional(),
+  dmStatus: z.enum(RECIPIENT_STATUSES).optional(),
   ...pageQuery,
 });
 export type NonSubmitters = z.infer<typeof nonSubmittersSchema>;

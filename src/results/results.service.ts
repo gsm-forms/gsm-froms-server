@@ -1,31 +1,23 @@
 import {
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, type EntityManager, In } from 'typeorm';
-import { linkedStudentIds } from '../discord/linked-students.js';
+import { DataSource, type EntityManager } from 'typeorm';
+import { linkedStudents } from '../discord/linked-students.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
-import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
-import { RosterStudent } from '../roster/roster-student.entity.js';
-import { RosterSync } from '../roster/roster-sync.entity.js';
-import { rosterStatus } from '../roster/roster.rules.js';
+import { targetStudents } from '../publishing/target-students.js';
+import { lastDmStatuses } from '../reminders/last-dm-status.js';
+import { rosterState, rosterUnverified } from '../roster/roster-state.js';
 import type { User } from '../users/user.entity.js';
 import { matchesSearch, statistics } from './results.rules.js';
 import type { ListResponses, NonSubmitters } from './results.schema.js';
-
-const rosterUnverified = () =>
-  new ConflictException({
-    code: 'ROSTER_UNVERIFIED',
-    message: '학생 명단 동기화를 확인 중이에요. 잠시 후 다시 시도해 주세요',
-  });
 
 // 익명 폼은 respondent 자체를 담지 않는다
 const toRow = (
@@ -127,9 +119,9 @@ export class ResultsService {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
     return this.dataSource.transaction(async (tx) => {
       const form = await this.form(tx, formId);
-      const roster = await this.roster(tx);
+      const roster = await rosterState(tx);
       if (!roster.syncedAt) throw rosterUnverified();
-      const targets = await this.targets(tx, formId);
+      const targets = await targetStudents(tx, formId);
       // 익명 폼은 대상을 좁혀 가며 누가 냈는지 알아낼 수 있어, 대상과 대조하지 않고 전체 제출 수만 쓴다
       let submittedCount: number;
       if (form.anonymity === 'NAMED') {
@@ -141,7 +133,7 @@ export class ResultsService {
           targets.length,
         );
       }
-      const linked = new Set(await linkedStudentIds(tx));
+      const linked = await linkedStudents(tx);
       const discordLinkedCount = targets.filter((s) => linked.has(s.id)).length;
       return {
         targetCount: targets.length,
@@ -157,7 +149,7 @@ export class ResultsService {
 
   async nonSubmitters(user: User, formId: number, query: NonSubmitters) {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
-    const { grade, classNum, page, size } = query;
+    const { grade, classNum, dmStatus: wanted, page, size } = query;
     return this.dataSource.transaction(async (tx) => {
       // 작성자 익명도 미제출자를 빼면 누가 냈는지 드러나므로 실명 폼만 준다
       if ((await this.form(tx, formId)).anonymity !== 'NAMED') {
@@ -167,16 +159,18 @@ export class ResultsService {
         });
       }
       // 개인 명단은 오래된 명단(PARTIAL)으로도 내주지 않는다
-      if ((await this.roster(tx)).status !== 'VERIFIED') {
+      if ((await rosterState(tx)).status !== 'VERIFIED') {
         throw rosterUnverified();
       }
       const submitted = new Set(await submittedStudentIds(tx, formId));
-      const linked = new Set(await linkedStudentIds(tx));
-      const found = (await this.targets(tx, formId)).filter(
+      const linked = await linkedStudents(tx);
+      const dmStatus = await lastDmStatuses(tx, formId);
+      const found = (await targetStudents(tx, formId)).filter(
         (s) =>
           !submitted.has(s.id) &&
           (!grade || s.grade === grade) &&
-          (!classNum || s.classNum === classNum),
+          (!classNum || s.classNum === classNum) &&
+          (!wanted || dmStatus.get(s.id) === wanted),
       );
       const rows = found
         .slice((page - 1) * size, page * size)
@@ -185,7 +179,7 @@ export class ResultsService {
           name,
           studentNumber,
           discordLinked: linked.has(id),
-          lastDmStatus: null, // shortcut: DM 발송(#18) 뒤에 채운다
+          lastDmStatus: dmStatus.get(id) ?? null,
         }));
       return new Page(rows, { page, size, totalCount: found.length });
     });
@@ -195,33 +189,5 @@ export class ResultsService {
     const form = await tx.findOneBy(Form, { id: formId });
     if (!form) throw formNotFound();
     return form;
-  }
-
-  private async roster(tx: EntityManager) {
-    const latest = await tx.findOne(RosterSync, {
-      where: {},
-      order: { id: 'DESC' },
-    });
-    const lastOk = await tx.findOne(RosterSync, {
-      where: { state: 'SUCCEEDED' },
-      order: { id: 'DESC' },
-    });
-    return {
-      status: rosterStatus(latest?.state, !!lastOk),
-      syncedAt: lastOk?.finishedAt ?? null,
-    };
-  }
-
-  /** 지금 응답 대상인 재학생. 응답 자격 확인처럼 ALL은 설정 뒤에 들어온 학생도 넣는다 */
-  private async targets(tx: EntityManager, formId: number) {
-    const audience = await tx.findOneBy(FormAudience, { formId });
-    return tx.find(RosterStudent, {
-      where: {
-        active: true,
-        ...(audience &&
-          audience.type !== 'ALL' && { id: In(audience.studentIds) }),
-      },
-      order: { studentNumber: 'ASC', id: 'ASC' },
-    });
   }
 }

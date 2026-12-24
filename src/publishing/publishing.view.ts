@@ -20,3 +20,6 @@ export const toSettings = (f: SettingsColumns) => ({
   anonymity: f.anonymity,
   resultVisibility: f.resultVisibility,
 });
+
+export const respondUrl = (frontendUrl: string, formId: number) =>
+  new URL(`/forms/${formId}/respond`, frontendUrl).href;
