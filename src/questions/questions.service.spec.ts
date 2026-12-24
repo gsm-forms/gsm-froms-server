@@ -36,7 +36,10 @@ function setup(
     save,
     update,
   } as unknown as EntityManager;
-  const access = { require: vi.fn().mockResolvedValue('OWNER') };
+  const access = {
+    require: vi.fn().mockResolvedValue('OWNER'),
+    requireIn: vi.fn().mockResolvedValue('OWNER'),
+  };
   const service = new QuestionsService(
     {
       transaction: (fn: (t: EntityManager) => unknown) => fn(tx),

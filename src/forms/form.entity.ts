@@ -67,6 +67,10 @@ export class Form {
   @Column({ type: 'varchar', length: 20, default: 'PRIVATE' })
   resultVisibility: (typeof RESULT_VISIBILITIES)[number];
 
+  // 이 시각 전에는 공개 범위와 상관없이 결과를 공개하지 않는다
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  resultPublishAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 
