@@ -20,6 +20,7 @@ import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import {
   alreadySubmitted,
@@ -97,7 +98,16 @@ export class FilesService {
         });
         const { content } = await this.responses.open(tx, user, form);
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
-          throw alreadySubmitted();
+          // 아직 수정할 수 있는 응답이면 바꿀 파일을 올릴 수 있다
+          const { allowEdit, editUntil } = form!;
+          const editable =
+            allowEdit &&
+            !(editUntil && editUntil <= new Date()) &&
+            (await tx.existsBy(FormResponse, {
+              formId,
+              respondentId: user.id,
+            }));
+          if (!editable) throw alreadySubmitted();
         }
         const question = content.questions.find((q) => q.id === questionId);
         if (question?.type !== 'FILE') {

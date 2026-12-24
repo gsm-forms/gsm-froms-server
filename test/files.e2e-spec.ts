@@ -70,7 +70,7 @@ describe('Files (e2e)', () => {
   });
 
   const call = (
-    method: 'get' | 'post' | 'patch' | 'delete',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     sid = sids[0],
   ) =>
@@ -150,6 +150,10 @@ describe('Files (e2e)', () => {
         call('post', `/forms/${formId}/responses`, sid)
           .set('Idempotency-Key', randomUUID())
           .send({ version: 1, answers: [{ questionId, value: ids }] }),
+      edit: (ids: string[]) =>
+        call('put', `/forms/${formId}/responses/me`, sids[1]).send({
+          answers: [{ questionId, value: ids }],
+        }),
     };
   };
   const changeSettings = async (formId: number, settings: object) => {
@@ -212,6 +216,24 @@ describe('Files (e2e)', () => {
     await call('delete', `/files/${b}`).expect(404); // 남의 파일
     await call('delete', `/files/${b}`, sids[1]).expect(204);
     await submit([a, await id('c.pdf')]).expect(201);
+  });
+
+  it('제출을 수정하면 새 파일이 붙고, 임의의 파일 ID는 거절한다', async () => {
+    const { formId, upload, submit, edit } = await publishFileForm({
+      allowEdit: true,
+    });
+    const id = async (name: string) =>
+      (await upload(name).expect(201)).body.data.fileId as string;
+    const first = await id('a.pdf');
+    await submit([first]).expect(201);
+    const second = await id('b.pdf');
+    await edit([randomUUID()]).expect(400);
+    await edit([second]).expect(200);
+    await edit([first]).expect(200); // 이미 붙은 파일은 다시 고를 수 있다
+    await call('get', `/files/${second}`).expect(200);
+    const files = db.getRepository(StoredFile);
+    await app.get(FilesService).sweep(new Date(Date.now() + 2 * 86_400_000));
+    expect(await files.countBy({ formId })).toBe(2);
   });
 
   it('익명 폼은 관리자에게 파일 이름을 숨기고, 비연결이면 저장도 하지 않는다', async () => {

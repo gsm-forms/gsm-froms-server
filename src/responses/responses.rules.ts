@@ -1,12 +1,47 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { runInNewContext } from 'node:vm';
 import { z } from 'zod';
 import { DEFAULT_MAX_FILES } from '../files/files.rules.js';
 import type { VersionContent } from '../publishing/form-version.entity.js';
-import type { Answer } from './form-response.entity.js';
+import type { Form } from '../forms/form.entity.js';
+import type {
+  Answer,
+  FormResponse,
+  PastAnswers,
+} from './form-response.entity.js';
 
 type Question = VersionContent['questions'][number];
 type Rule = VersionContent['logic'][number];
+
+export const editNotAllowed = (message: string) =>
+  new ForbiddenException({ code: 'EDIT_NOT_ALLOWED', message });
+
+export function assertEditable(
+  { allowEdit, editUntil }: Pick<Form, 'allowEdit' | 'editUntil'>,
+  now: Date,
+) {
+  if (!allowEdit) throw editNotAllowed('수정을 허용하지 않는 폼입니다');
+  if (editUntil && editUntil <= now) {
+    throw editNotAllowed('수정 기한이 지났습니다');
+  }
+}
+
+/** 지금 답을 이력 끝에 붙인다 */
+export const pushHistory = (
+  r: Pick<
+    FormResponse,
+    'version' | 'answers' | 'submittedAt' | 'updatedAt' | 'history'
+  >,
+): PastAnswers[] =>
+  // shortcut: 최근 20번만 남긴다. 전체 이력이 필요해지면 별도 테이블로 옮긴다
+  [
+    ...(r.history ?? []),
+    {
+      version: r.version,
+      answers: r.answers,
+      submittedAt: (r.updatedAt ?? r.submittedAt).toISOString(),
+    },
+  ].slice(-20);
 
 const isEmpty = (v: unknown) =>
   v === undefined ||

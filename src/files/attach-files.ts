@@ -9,6 +9,12 @@ export async function attachFiles(
   ids: string[],
   { id: responseId, respondentId }: { id: string; respondentId: number | null },
 ): Promise<void> {
+  // 제출을 수정할 때 이미 이 응답에 붙어 있는 파일은 그대로 둔다
+  const kept = await tx.countBy(StoredFile, {
+    ...where,
+    id: In(ids),
+    responseId,
+  });
   const { affected } = await tx.update(
     StoredFile,
     { ...where, id: In(ids), responseId: IsNull() },
@@ -21,7 +27,7 @@ export async function attachFiles(
       }),
     },
   );
-  if (affected === ids.length) return;
+  if (kept + (affected ?? 0) === ids.length) return;
   throw new BadRequestException({
     code: 'VALIDATION_FAILED',
     message: '응답을 확인해 주세요',
