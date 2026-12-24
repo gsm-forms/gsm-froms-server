@@ -62,6 +62,16 @@ export const alreadySubmitted = () =>
     message: '이미 제출한 폼입니다',
   });
 
+// 투표는 바꿀 수 없어야 해서 취소·수정이 되는 일반 응답으로는 받지 않는다
+const assertNotVote = (form: Form) => {
+  if (form.voteMode) {
+    throw new ConflictException({
+      code: 'VOTE_FORM',
+      message: '투표 폼은 투표로만 낼 수 있습니다',
+    });
+  }
+};
+
 const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
 const draftCutoff = () => new Date(Date.now() - DRAFT_TTL);
 
@@ -118,6 +128,7 @@ export class ResponsesService {
         ...content,
         respondent: { name: user.name, studentNumber: user.studentNumber },
         anonymity: form!.anonymity,
+        voteMode: form!.voteMode,
         submitted,
         myResponseId: mine?.id,
         closeAt: form!.closeAt,
@@ -168,6 +179,7 @@ export class ResponsesService {
           });
         }
         const { content, version } = await this.open(tx, user, form);
+        assertNotVote(form!);
         // 낸 사람에게는 버전·답 오류보다 먼저 알린다
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
           return null;
@@ -229,6 +241,7 @@ export class ResponsesService {
         const form = await this.lockForm(tx, formId);
         await this.lockUser(tx, user);
         await this.open(tx, user, form);
+        assertNotVote(form!);
         const mine = { formId, userId: user.id };
         if (await tx.existsBy(FormSubmission, mine)) throw alreadySubmitted();
         const draftVersion = dto.baseDraftVersion

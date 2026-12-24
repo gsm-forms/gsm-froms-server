@@ -28,6 +28,7 @@ export const settingsSchema = z
     allowEdit: z.boolean(),
     editUntil: date.nullable(),
     anonymity: z.enum(ANONYMITIES),
+    voteMode: z.boolean(),
     resultVisibility: z.enum(RESULT_VISIBILITIES),
   })
   .partial()

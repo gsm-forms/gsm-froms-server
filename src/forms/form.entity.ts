@@ -75,6 +75,10 @@ export class Form {
   @Column({ type: 'datetime', precision: 3, nullable: true })
   resultPublishAt: Date | null;
 
+  // 투표 폼은 /votes로만 받는다. 처음 게시한 뒤에는 바꿀 수 없다
+  @Column({ type: 'boolean', default: false })
+  voteMode: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

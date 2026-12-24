@@ -34,6 +34,7 @@ import {
   effectiveStatus,
   invalidPeriod,
   transition,
+  voteQuestion,
 } from './publishing.rules.js';
 import type { Audience, ChangeStatus, Settings } from './publishing.schema.js';
 import { respondUrl, toSettings } from './publishing.view.js';
@@ -139,10 +140,18 @@ export class PublishingService {
           throw invalidPeriod('이미 열린 폼은 시작 시각을 바꿀 수 없습니다');
         }
       }
+      const published = await tx.existsBy(FormVersion, { formId });
+      // 게시한 뒤에 켜거나 끄면 일반 응답으로 낸 표를 취소·수정할 수 있게 된다
+      if (published && next.voteMode !== form.voteMode) {
+        throw new ConflictException({
+          code: 'VOTE_MODE_LOCKED',
+          message: '게시한 뒤에는 투표 모드를 바꿀 수 없습니다',
+        });
+      }
       assertAnonymityKept(
         form.anonymity,
         next.anonymity,
-        await tx.existsBy(FormVersion, { formId }),
+        published,
         await tx.existsBy(FormResponse, { formId }),
       );
       // 정원은 실명 폼에만 적용되므로, 익명으로 바꿔 정원이 조용히 풀리지 않게 한다
@@ -321,7 +330,7 @@ export class PublishingService {
       });
     }
     const cover = toCover(form);
-    return {
+    const content = {
       ...(cover && { cover }),
       title: form.title,
       description: form.description,
@@ -329,6 +338,8 @@ export class PublishingService {
       questions: questions.map(toQuestion),
       logic: rules.map(toRule),
     };
+    if (form.voteMode) voteQuestion(content);
+    return content;
   }
 
   /** 조건에 맞는 재학생의 roster id. 명단을 한 번도 받지 못했으면 409 */

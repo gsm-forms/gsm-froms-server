@@ -20,6 +20,7 @@ import { Files1798108706901 } from './1798108706901-Files.js';
 import { ResultExports1798108983125 } from './1798108983125-ResultExports.js';
 import { OptionCapacities1798200000000 } from './1798200000000-OptionCapacities.js';
 import { FormSlots1798300000000 } from './1798300000000-FormSlots.js';
+import { VoteMode1798400000000 } from './1798400000000-VoteMode.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
 export const migrations = [
@@ -45,4 +46,5 @@ export const migrations = [
   ResultExports1798108983125,
   OptionCapacities1798200000000,
   FormSlots1798300000000,
+  VoteMode1798400000000,
 ];
