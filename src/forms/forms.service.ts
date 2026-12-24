@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
+import { isCoverOf } from '../files/attach-files.js';
 import { Page } from '../http/page.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
@@ -116,6 +118,10 @@ export class FormsService {
           message:
             '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
         });
+      }
+      // 쓰지 않는 표지 정리(FilesService)와 같은 폼 잠금 안이라 확인한 표지가 그 사이 지워지지 않는다
+      if (dto.coverFileId && !(await isCoverOf(tx, formId, dto.coverFileId))) {
+        throw new BadRequestException('이 폼에 올린 표지가 아닙니다');
       }
       await tx.update(Form, formId, {
         ...dto,

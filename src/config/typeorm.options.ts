@@ -5,6 +5,7 @@ import { DiscordLink } from '../discord/discord-link.entity.js';
 import { Template } from '../templates/template.entity.js';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import { Session } from '../auth/session.entity.js';
+import { StoredFile } from '../files/file.entity.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormSection } from '../questions/form-section.entity.js';
@@ -69,6 +70,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       ResultExport,
       Notification,
       NotificationSetting,
+      StoredFile,
       FormReport,
       Template,
     ], // 새 엔티티는 여기에 추가

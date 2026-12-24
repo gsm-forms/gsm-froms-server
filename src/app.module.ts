@@ -10,6 +10,7 @@ import { CollaboratorsModule } from './collaborators/collaborators.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
 import { DiscordModule } from './discord/discord.module.js';
+import { FilesModule } from './files/files.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -47,6 +48,7 @@ import { UsersModule } from './users/users.module.js';
     CollaboratorsModule,
     ReportsModule,
     TemplatesModule,
+    FilesModule,
   ],
   controllers: [AppController],
   providers: [

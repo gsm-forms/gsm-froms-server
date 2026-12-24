@@ -38,6 +38,10 @@ export class Form {
   @Column({ type: 'varchar', length: 5000, nullable: true })
   description: string | null;
 
+  // POST /forms/{formId}/cover로 올린 파일 (files)
+  @Column({ type: 'char', length: 36, nullable: true })
+  coverFileId: string | null;
+
   @Column({ type: 'varchar', length: 20, default: 'DRAFT' })
   status: FormStatus;
 

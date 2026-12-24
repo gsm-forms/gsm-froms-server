@@ -17,16 +17,20 @@ import {
 } from 'typeorm';
 import { decrypt, encrypt } from '../auth/token-cipher.js';
 import type { Env } from '../config/env.schema.js';
+import { attachFiles } from '../files/attach-files.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
-import { FormVersion } from '../publishing/form-version.entity.js';
+import {
+  FormVersion,
+  type VersionContent,
+} from '../publishing/form-version.entity.js';
 import { effectiveStatus } from '../publishing/publishing.rules.js';
 import { isTargeted } from '../publishing/targeted.js';
 import { Page } from '../http/page.js';
 import { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
 import { FormDraft } from './form-draft.entity.js';
-import { FormResponse } from './form-response.entity.js';
+import { type Answer, FormResponse } from './form-response.entity.js';
 import { FormSubmission } from './form-submission.entity.js';
 import {
   assertEditable,
@@ -43,7 +47,7 @@ import type {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-const alreadySubmitted = () =>
+export const alreadySubmitted = () =>
   new ConflictException({
     code: 'ALREADY_SUBMITTED',
     message: '이미 제출한 폼입니다',
@@ -169,6 +173,7 @@ export class ResponsesService {
           submittedAt: new Date(),
         });
         await tx.insert(FormResponse, response);
+        await this.attachAnswerFiles(tx, content, user, response, answers);
         await tx.delete(FormDraft, { formId, userId: user.id });
         return toReceipt(response);
       })
@@ -307,6 +312,8 @@ export class ResponsesService {
         history: pushHistory(mine),
       };
       await tx.update(FormResponse, mine.id, next);
+      // 답에서 뺀 파일은 이력이 가리키므로 응답에 붙은 채로 둔다
+      await this.attachAnswerFiles(tx, content, user, mine, next.answers);
       return toMine(Object.assign(mine, next));
     });
   }
@@ -324,6 +331,25 @@ export class ResponsesService {
       await tx.delete(FormResponse, { id: mine.id });
       await tx.delete(FormSubmission, { formId, userId: user.id });
     });
+  }
+
+  private async attachAnswerFiles(
+    tx: EntityManager,
+    content: VersionContent,
+    user: User,
+    response: Pick<FormResponse, 'id' | 'formId' | 'respondentId'>,
+    answers: Answer[],
+  ) {
+    const types = new Map(content.questions.map((q) => [q.id, q.type]));
+    for (const { questionId, value } of answers) {
+      if (types.get(questionId) !== 'FILE') continue;
+      await attachFiles(
+        tx,
+        { formId: response.formId, questionId, uploaderId: user.id },
+        value as string[],
+        response,
+      );
+    }
   }
 
   private findMine(tx: EntityManager, user: User, formId: number) {
@@ -363,7 +389,7 @@ export class ResponsesService {
   }
 
   /** 지금 이 사용자가 응답할 수 있는 폼인지 확인하고 최신 게시 버전을 돌려준다 */
-  private async open(tx: EntityManager, user: User, form: Form | null) {
+  async open(tx: EntityManager, user: User, form: Form | null) {
     if (!form) throw formNotFound();
     const latest = await tx.findOne(FormVersion, {
       where: { formId: form.id },
