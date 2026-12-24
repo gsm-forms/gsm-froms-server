@@ -9,6 +9,7 @@ import { Roster1797400000000 } from './1797400000000-Roster.js';
 import { Publishing1798005807604 } from './1798005807604-Publishing.js';
 import { Responses1798007252712 } from './1798007252712-Responses.js';
 import { DiscordLinks1798100000000 } from './1798100000000-DiscordLinks.js';
+import { Notifications1798108505802 } from './1798108505802-Notifications.js';
 import { Drafts1798108541453 } from './1798108541453-Drafts.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
@@ -24,5 +25,6 @@ export const migrations = [
   Publishing1798005807604,
   Responses1798007252712,
   DiscordLinks1798100000000,
+  Notifications1798108505802,
   Drafts1798108541453,
 ];
