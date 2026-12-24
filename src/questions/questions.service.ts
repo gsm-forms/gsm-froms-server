@@ -292,6 +292,7 @@ export class QuestionsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!form) throw formNotFound();
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       // 게시 후에는 일시정지해야 고칠 수 있고, 재개하면 새 버전이 발행된다 (publishing/)
       if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
         throw new ConflictException({
