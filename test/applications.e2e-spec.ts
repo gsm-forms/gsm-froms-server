@@ -9,6 +9,7 @@ import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
+import { CanceledResponse } from './../src/responses/canceled-response.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
@@ -55,14 +56,21 @@ describe('Applications (e2e)', () => {
     await app.close();
   });
 
-  const call = (method: 'get' | 'post' | 'patch', path: string) =>
+  const call = (
+    method: 'get' | 'post' | 'patch' | 'put' | 'delete',
+    path: string,
+  ) =>
     request(app.getHttpServer())
       [method](`/api/v1${path}`)
       .set('Cookie', `__Host-sid=${sid}`)
       .set('X-CSRF-Token', csrfToken(sid));
 
   /** 게시하고 한 건 신청한다 */
-  const apply = async (anonymity?: 'CREATOR_ANONYMOUS') => {
+  const apply = async (
+    anonymity?: 'CREATOR_ANONYMOUS',
+    allowEdit?: boolean,
+    waitlisted?: boolean,
+  ) => {
     const formId: number = (
       await call('post', '/forms').send({ title: '신청 폼' }).expect(201)
     ).body.data.id;
@@ -77,11 +85,35 @@ describe('Applications (e2e)', () => {
         .send({ sectionId, type: 'SHORT_TEXT', title: '동기', order: 0 })
         .expect(201)
     ).body.data;
-    if (anonymity) {
+    if (anonymity || allowEdit) {
       const detail = await call('get', `/forms/${formId}`).expect(200);
       await call('patch', `/forms/${formId}/settings`)
         .set('If-Match', detail.headers.etag)
-        .send({ anonymity })
+        .send({ anonymity, allowEdit })
+        .expect(200);
+    }
+    // 대기자를 만들 선택지
+    let choice: { id: number; optionId: string } | undefined;
+    if (waitlisted) {
+      const question = (
+        await call('post', `/forms/${formId}/questions`)
+          .send({
+            sectionId,
+            type: 'SINGLE_CHOICE',
+            title: '시간',
+            required: false,
+            order: 1,
+            options: [{ label: '1교시' }, { label: '2교시' }],
+          })
+          .expect(201)
+      ).body.data;
+      const detail = await call('get', `/forms/${formId}`).expect(200);
+      const saved = detail.body.data.questions.find(
+        (q: { id: number }) => q.id === question.id,
+      );
+      choice = { id: question.id, optionId: saved.options[0].id };
+      await call('put', `/forms/${formId}/options/${choice.optionId}/capacity`)
+        .send({ capacity: 1, waitlist: true })
         .expect(200);
     }
     await call('patch', `/forms/${formId}/status`)
@@ -90,10 +122,22 @@ describe('Applications (e2e)', () => {
     const { responseId } = (
       await call('post', `/forms/${formId}/responses`)
         .set('Idempotency-Key', randomUUID())
-        .send({ version: 1, answers: [{ questionId, value: '답' }] })
+        .send({
+          version: 1,
+          answers: [
+            { questionId, value: '답' },
+            ...(choice
+              ? [{ questionId: choice.id, value: choice.optionId }]
+              : []),
+          ],
+        })
         .expect(201)
     ).body.data;
-    return { formId, responseId: responseId as string };
+    return {
+      formId,
+      responseId: responseId as string,
+      questionId: questionId as number,
+    };
   };
 
   const list = (formId: number, query = '') =>
@@ -140,15 +184,67 @@ describe('Applications (e2e)', () => {
     ]);
     const none = await list(formId, '?status=PENDING_REVIEW').expect(200);
     expect(none.body.data).toEqual([]);
+  });
 
-    await db.query(
-      "UPDATE application_reviews SET status = 'CANCELED' WHERE responseId = ?",
-      [responseId],
-    );
+  it('승인한 답이 바뀌면 검토 대기로, 취소한 신청은 CANCELED로 남는다', async () => {
+    const { formId, responseId, questionId } = await apply(undefined, true);
+    const edit = (value: string) =>
+      call('put', `/forms/${formId}/responses/me`)
+        .send({ answers: [{ questionId, value }] })
+        .expect(200);
+    const statuses = async () =>
+      (await list(formId).expect(200)).body.data.map(
+        (a: { status: string }) => a.status,
+      );
+    await review(formId, responseId, { decision: 'APPROVE' }).expect(200);
+    await edit('답');
+    expect(await statuses()).toEqual(['APPROVED']);
+    await edit('바꾼 답');
+    expect(await statuses()).toEqual(['PENDING_REVIEW']);
+
+    await review(formId, responseId, {
+      decision: 'REJECT',
+      reason: '보완 필요',
+    }).expect(200);
+    await edit('또 바꾼 답');
+    expect(await statuses()).toEqual(['REJECTED']);
+    await call('delete', `/forms/${formId}/responses/me`).expect(204);
+    await call('post', `/forms/${formId}/responses`)
+      .set('Idempotency-Key', randomUUID())
+      .send({ version: 1, answers: [{ questionId, value: '다시' }] })
+      .expect(201);
+
+    expect(await statuses()).toEqual(['CANCELED', 'PENDING_REVIEW']);
+    const only = await list(formId, '?status=CANCELED&size=1').expect(200);
+    expect(only.body.meta.totalCount).toBe(1);
+    expect(only.body.data[0]).toMatchObject({
+      responseId,
+      respondent: { studentNumber: 1103 },
+    });
     const canceled = await review(formId, responseId, {
       decision: 'APPROVE',
     }).expect(409);
     expect(canceled.body.error.code).toBe('ALREADY_CANCELED');
+    const kept = await db
+      .getRepository(CanceledResponse)
+      .findOneByOrFail({ id: responseId });
+    expect(kept.review).toMatchObject({
+      status: 'REJECTED',
+      reason: '보완 필요',
+    });
+  });
+
+  it('정원 대기자는 WAITLISTED로 조회된다', async () => {
+    const { formId, responseId } = await apply(undefined, false, true);
+    // 학생이 한 명뿐이라 정원을 0으로 내려 대기자로 만든다 (API는 1부터 받는다)
+    await db.query(
+      'UPDATE option_capacities SET capacity = 0 WHERE formId = ?',
+      [formId],
+    );
+    const res = await list(formId, '?status=WAITLISTED').expect(200);
+    expect(res.body.data).toMatchObject([{ responseId, status: 'WAITLISTED' }]);
+    const pending = await list(formId, '?status=PENDING_REVIEW').expect(200);
+    expect(pending.body.data).toEqual([]);
   });
 
   it('익명 폼은 신청자를 내지 않고, 다른 폼의 응답과 권한 없는 역할은 막는다', async () => {
