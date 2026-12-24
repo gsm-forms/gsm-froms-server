@@ -79,6 +79,7 @@ export const dataGsmUserSchema = z
     objectType: z.enum(['STUDENT', 'TEACHER']).nullish(),
     student: z
       .object({
+        id: z.number().int().positive().nullish(),
         name: z.string().max(100).nullish(),
         role: z
           .enum([
@@ -98,6 +99,7 @@ export const dataGsmUserSchema = z
   })
   .transform(({ id, email, status, objectType, student, teacher }) => ({
     datagsmId: String(id),
+    datagsmStudentId: student?.id ? String(student.id) : null,
     email,
     status,
     objectType: objectType ?? null,

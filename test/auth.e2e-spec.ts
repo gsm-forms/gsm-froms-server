@@ -90,6 +90,7 @@ async function fakeFetch(input: string | URL | Request): Promise<Response> {
     status: 'ACTIVE',
     objectType: 'STUDENT',
     student: {
+      id: 77,
       name: '테스트',
       role: 'GENERAL_STUDENT',
       studentNumber: 1101,
@@ -185,6 +186,7 @@ describe('Auth (e2e)', () => {
       .getRepository(User)
       .findOneByOrFail({ datagsmId: String(DATAGSM_ID) });
     expect(user.studentNumber).toBe(1101);
+    expect(user.datagsmStudentId).toBe('77');
     const token = await db
       .getRepository(DataGsmToken)
       .findOneByOrFail({ userId: user.id });
