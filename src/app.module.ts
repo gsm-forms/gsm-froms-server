@@ -4,6 +4,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { ApplicationsModule } from './applications/applications.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module.js';
     PublishingModule,
     ResponsesModule,
     ResultsModule,
+    ApplicationsModule,
   ],
   controllers: [AppController],
   providers: [
