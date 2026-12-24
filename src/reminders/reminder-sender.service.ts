@@ -171,9 +171,11 @@ export class ReminderSender {
       if ((await submittedStudentIds(tx, formId)).includes(studentId)) {
         return { skip: 'SUBMITTED' };
       }
-      const discordId = (await linkedStudents(tx)).get(studentId);
-      if (!discordId) return { skip: 'UNLINKED' };
-      return { discordId, message: await this.reminders.message(tx, form) };
+      const link = (await linkedStudents(tx)).get(studentId);
+      if (!link) return { skip: 'UNLINKED' };
+      if (!link.dmEnabled) return { skip: 'OPTED_OUT' };
+      const message = await this.reminders.message(tx, form);
+      return { discordId: link.discordId, message };
     });
   }
 }

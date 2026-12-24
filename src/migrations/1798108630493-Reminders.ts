@@ -5,7 +5,7 @@ export class Reminders1798108630493 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `CREATE TABLE \`reminder_campaigns\` (\`id\` int UNSIGNED NOT NULL AUTO_INCREMENT, \`formId\` int UNSIGNED NOT NULL, \`type\` varchar(10) NOT NULL, \`status\` varchar(10) NOT NULL, \`idempotencyKey\` char(36) NULL, \`createdAt\` datetime(3) NOT NULL, UNIQUE INDEX \`uq_reminder_campaigns_key\` (\`formId\`, \`idempotencyKey\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
+      `CREATE TABLE \`reminder_campaigns\` (\`id\` int UNSIGNED NOT NULL AUTO_INCREMENT, \`formId\` int UNSIGNED NOT NULL, \`type\` varchar(10) NOT NULL, \`status\` varchar(10) NOT NULL, \`willSend\` int UNSIGNED NOT NULL, \`idempotencyKey\` char(36) NULL, \`createdAt\` datetime(3) NOT NULL, UNIQUE INDEX \`uq_reminder_campaigns_key\` (\`formId\`, \`idempotencyKey\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
     );
     await queryRunner.query(
       `CREATE TABLE \`reminder_recipients\` (\`campaignId\` int UNSIGNED NOT NULL, \`studentId\` int UNSIGNED NOT NULL, \`status\` varchar(12) NOT NULL, \`reason\` varchar(20) NULL, \`attempts\` tinyint UNSIGNED NOT NULL DEFAULT 0, INDEX \`idx_reminder_recipients_student\` (\`studentId\`), PRIMARY KEY (\`campaignId\`, \`studentId\`)) ENGINE=InnoDB`,

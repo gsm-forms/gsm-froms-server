@@ -10,6 +10,7 @@ import { envSchema } from './config/env.schema.js';
 import { DiscordModule } from './discord/discord.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
 import { RemindersModule } from './reminders/reminders.module.js';
 import { ResponsesModule } from './responses/responses.module.js';
@@ -31,6 +32,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     DiscordModule,
+    NotificationsModule,
     FormsModule,
     QuestionsModule,
     LogicModule,

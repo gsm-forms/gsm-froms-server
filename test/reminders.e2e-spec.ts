@@ -13,6 +13,7 @@ import { DiscordLink } from './../src/discord/discord-link.entity.js';
 import { DiscordService } from './../src/discord/discord.service.js';
 import { Form } from './../src/forms/form.entity.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
+import { NotificationSetting } from './../src/notifications/notification-setting.entity.js';
 import { ReminderRecipient } from './../src/reminders/reminder-recipient.entity.js';
 import { ReminderSchedule } from './../src/reminders/reminder-schedule.entity.js';
 import { ReminderSender } from './../src/reminders/reminder-sender.service.js';
@@ -331,6 +332,31 @@ describe('Reminders (e2e)', () => {
       reason: 'UNLINKED',
     });
     expect(sent).toHaveLength(before);
+  }, 30_000);
+
+  it('DM 수신을 끈 학생에게는 보내지 않는다', async () => {
+    const settings = db.getRepository(NotificationSetting);
+    const id = await userId(2);
+    const formId = await publish();
+    const queued = await queue(formId);
+    await settings.save({ userId: id, discordDm: false });
+    try {
+      // 캠페인을 만든 뒤에 꺼도 보내지 않는다
+      await run();
+      expect(await queued(2)).toMatchObject({
+        status: 'SKIPPED',
+        reason: 'OPTED_OUT',
+      });
+      const next = await publish();
+      const preview = await call('get', `/forms/${next}/reminders/preview`);
+      expect(preview.body.data).toMatchObject({ willSend: 1, notLinked: 2 });
+      const res = await send(next, randomUUID()).expect(202);
+      expect(res.body.data.willSend).toBe(1);
+      await run();
+      expect((await history(next))[0]).toMatchObject({ skipped: 1 });
+    } finally {
+      await settings.delete({ userId: id });
+    }
   }, 30_000);
 
   it('일시정지한 폼은 보류했다가 재개하면 보낸다', async () => {

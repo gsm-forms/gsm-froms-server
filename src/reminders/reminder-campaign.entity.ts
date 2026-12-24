@@ -34,6 +34,10 @@ export class ReminderCampaign {
   @Column({ type: 'varchar', length: 10 })
   status: CampaignStatus;
 
+  // 만들 때 보내기로 한 수. 같은 키의 재시도에 처음과 같은 값을 준다
+  @Column({ type: 'int', unsigned: true })
+  willSend: number;
+
   // 수동 발송의 Idempotency-Key. 예약 발송은 null
   @Column({ type: 'char', length: 36, nullable: true })
   idempotencyKey: string | null;

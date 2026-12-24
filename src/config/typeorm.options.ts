@@ -15,6 +15,8 @@ import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { NotificationSetting } from '../notifications/notification-setting.entity.js';
+import { Notification } from '../notifications/notification.entity.js';
 import { ReminderCampaign } from '../reminders/reminder-campaign.entity.js';
 import { ReminderRecipient } from '../reminders/reminder-recipient.entity.js';
 import { ReminderSchedule } from '../reminders/reminder-schedule.entity.js';
@@ -56,6 +58,8 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormResponse,
       FormSubmission,
       DiscordLink,
+      Notification,
+      NotificationSetting,
       ReminderCampaign,
       ReminderRecipient,
       ReminderSchedule,

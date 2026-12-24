@@ -65,12 +65,11 @@ export class RemindersService {
       const form = await this.namedForm(tx, formId);
       assertOpen(form);
       const { targetCount, recipients } = await this.recipients(tx, formId);
-      const notLinked = recipients.filter((r) => !r.discordId).length;
       return {
         targetCount,
         submittedExcluded: targetCount - recipients.length,
-        notLinked,
-        willSend: recipients.length - notLinked,
+        notLinked: recipients.filter((r) => r.status === 'NOT_LINKED').length,
+        willSend: recipients.filter((r) => r.status === 'PENDING').length,
         messagePreview: await this.message(tx, form),
       };
     });
@@ -85,16 +84,11 @@ export class RemindersService {
         idempotencyKey: key,
       });
       if (!found) return null;
-      const all = await tx.countBy(ReminderRecipient, { campaignId: found.id });
-      const notLinked = await tx.countBy(ReminderRecipient, {
-        campaignId: found.id,
-        status: 'NOT_LINKED',
-      });
       // 재시도에도 처음과 같은 응답을 준다
       return {
         campaignId: found.id,
         status: 'QUEUED',
-        willSend: all - notLinked,
+        willSend: found.willSend,
       };
     };
     const before = await receipt();
@@ -123,17 +117,14 @@ export class RemindersService {
       formId,
       type,
       status: 'QUEUED' as const,
+      willSend: recipients.filter((r) => r.status === 'PENDING').length,
       idempotencyKey,
       createdAt: new Date(),
     });
     if (!recipients.length) return;
     await tx.insert(
       ReminderRecipient,
-      recipients.map(({ studentId, discordId }) => ({
-        campaignId: id,
-        studentId,
-        status: discordId ? ('PENDING' as const) : ('NOT_LINKED' as const),
-      })),
+      recipients.map((r) => ({ campaignId: id, ...r })),
     );
   }
 
@@ -284,7 +275,7 @@ export class RemindersService {
     return form;
   }
 
-  /** 대상 중 아직 안 낸 학생과 연동한 Discord ID. 오래된 명단으로는 보내지 않는다 */
+  /** 대상 중 아직 안 낸 학생과 보낼 수 있는지. 오래된 명단으로는 보내지 않는다 */
   private async recipients(tx: EntityManager, formId: number) {
     if ((await rosterState(tx)).status !== 'VERIFIED') {
       throw rosterUnverified();
@@ -296,7 +287,17 @@ export class RemindersService {
       targetCount: targets.length,
       recipients: targets
         .filter((s) => !submitted.has(s.id))
-        .map((s) => ({ studentId: s.id, discordId: linked.get(s.id) })),
+        .map(({ id }) => {
+          const link = linked.get(id);
+          if (!link) return { studentId: id, status: 'NOT_LINKED' as const };
+          return link.dmEnabled
+            ? { studentId: id, status: 'PENDING' as const }
+            : {
+                studentId: id,
+                status: 'SKIPPED' as const,
+                reason: 'OPTED_OUT',
+              };
+        }),
     };
   }
 }
