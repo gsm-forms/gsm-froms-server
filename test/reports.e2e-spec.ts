@@ -61,7 +61,11 @@ describe('Reports (e2e)', () => {
     await app.close();
   });
 
-  const call = (sid: string, method: 'get' | 'post' | 'patch', path: string) =>
+  const call = (
+    sid: string,
+    method: 'get' | 'post' | 'patch' | 'delete',
+    path: string,
+  ) =>
     request(app.getHttpServer())
       [method](`/api/v1${path}`)
       .set('Cookie', `__Host-sid=${sid}`)
@@ -126,11 +130,19 @@ describe('Reports (e2e)', () => {
     const blocked = await status('RESUME').expect(409);
     expect(blocked.body.error.code).toBe('FORM_SUSPENDED');
 
+    const remove = () => call(owner, 'delete', `/forms/${formId}`);
+    const kept = await remove().expect(409);
+    expect(kept.body.error.code).toBe('HAS_REPORTS');
+
     await handle('DISMISS').expect(200);
     await status('RESUME').expect(200);
     await handle('DISMISS').expect(409);
     // 처리된 뒤의 신고는 새로 접수된다
     const next = await report({ reason: 'ABUSE' }).expect(201);
     expect(next.body.data.reportId).not.toBe(reportId);
+    // 대기·정지 신고가 있으면 삭제할 수 없고, 모두 기각되면 할 수 있다
+    await remove().expect(409);
+    await handle('DISMISS', next.body.data.reportId).expect(200);
+    await remove().expect(204);
   });
 });

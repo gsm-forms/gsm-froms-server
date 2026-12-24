@@ -32,34 +32,28 @@ export class ReportsService {
   /** 게시한 적 있는 폼만 신고할 수 있다. 처리 전인 내 신고가 있으면 새로 쌓지 않고 내용을 바꾼다 */
   async create(user: User, formId: number, dto: CreateReport) {
     requireStudent(user);
-    // 초안은 있는지도 알려주지 않는다
-    if (
-      !(await this.dataSource.getRepository(FormVersion).existsBy({ formId }))
-    ) {
-      throw formNotFound();
-    }
-    const reports = this.dataSource.getRepository(FormReport);
-    // shortcut: 동시에 보낸 요청은 두 건이 될 수 있다. 문제가 되면 대기 신고에 유니크 제약을 건다
-    const pending = await reports.findOneBy({
-      formId,
-      reporterId: user.id,
-      status: 'PENDING',
+    return this.dataSource.transaction(async (tx) => {
+      // 폼 삭제·신고 처리와 같은 잠금이라 접수한 신고가 사라지거나 처리된 신고가 바뀌지 않는다
+      await tx.findOne(Form, {
+        where: { id: formId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      // 초안은 있는지도 알려주지 않는다
+      if (!(await tx.existsBy(FormVersion, { formId }))) throw formNotFound();
+      const pending = await tx.findOneBy(FormReport, {
+        formId,
+        reporterId: user.id,
+        status: 'PENDING',
+      });
+      const { id } = await tx.save(FormReport, {
+        id: pending?.id,
+        formId,
+        reporterId: user.id,
+        reason: dto.reason,
+        detail: dto.detail || null,
+      });
+      return { reportId: id };
     });
-    const content = { reason: dto.reason, detail: dto.detail || null };
-    if (pending) {
-      // 그 사이 운영자가 처리했으면 처리된 신고를 고치지 않고 새로 접수한다
-      const { affected } = await reports.update(
-        { id: pending.id, status: 'PENDING' },
-        content,
-      );
-      if (affected) return { reportId: pending.id };
-    }
-    const { id } = await reports.save({
-      formId,
-      reporterId: user.id,
-      ...content,
-    });
-    return { reportId: id };
   }
 
   /** 운영자는 폼 멤버가 아니라서 판단에 필요한 제목·내용을 함께 준다. 신고자는 알려주지 않는다 */
