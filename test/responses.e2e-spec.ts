@@ -7,6 +7,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
+import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
 import { ResponsesService } from './../src/responses/responses.service.js';
@@ -177,6 +178,15 @@ describe('Responses (e2e)', () => {
       `/forms/${formId}/audience/preview?type=GRADE&grades=2`,
     ).expect(200);
     expect(preview.body.data.alreadySubmittedRemoved).toBe(1);
+    // 명단을 못 보는 편집자에게는 제출 여부를 짐작할 수 있는 값을 주지 않는다
+    const member = db.getRepository(FormMember);
+    await member.update({ formId }, { role: 'EDITOR' });
+    const asEditor = await call(
+      'get',
+      `/forms/${formId}/audience/preview?type=GRADE&grades=2`,
+    ).expect(200);
+    expect(asEditor.body.data.alreadySubmittedRemoved).toBeNull();
+    await member.update({ formId }, { role: 'OWNER' });
 
     await status(formId, { action: 'CLOSE' }).expect(200);
     await call('get', `/forms/${formId}/respond`).expect(410);

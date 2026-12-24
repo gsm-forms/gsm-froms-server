@@ -6,9 +6,19 @@ import type { FormMember, FormRole } from './form-member.entity.js';
 
 const access = (role: FormRole | null) =>
   new FormAccess({
-    findOneBy: vi.fn().mockResolvedValue(role && { role }),
+    manager: { findOneBy: vi.fn().mockResolvedValue(role && { role }) },
   } as unknown as Repository<FormMember>);
-const user = { id: 1 } as User;
+const student = {
+  id: 1,
+  objectType: 'STUDENT',
+  studentRole: 'GENERAL_STUDENT',
+  status: 'ACTIVE',
+  name: '학생',
+  studentNumber: 1101,
+  grade: 1,
+  classNum: 1,
+};
+const user = student as User;
 
 describe('FormAccess.require', () => {
   it('멤버가 아니면 404', async () => {
@@ -28,5 +38,13 @@ describe('FormAccess.require', () => {
     await expect(
       access('EDITOR').require(1, user, 'OWNER', 'EDITOR'),
     ).resolves.toBe('EDITOR');
+  });
+
+  it('탈퇴한 공동작업자는 403, 소유자는 통과', async () => {
+    const withdrawn = { ...student, studentRole: 'WITHDRAWN' } as User;
+    await expect(
+      access('RESULT_MANAGER').require(1, withdrawn),
+    ).rejects.toMatchObject({ response: { code: 'NOT_ELIGIBLE' } });
+    await expect(access('OWNER').require(1, withdrawn)).resolves.toBe('OWNER');
   });
 });

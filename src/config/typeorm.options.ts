@@ -17,6 +17,7 @@ import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { FormInvitation } from '../collaborators/form-invitation.entity.js';
 import { NotificationSetting } from '../notifications/notification-setting.entity.js';
 import { Notification } from '../notifications/notification.entity.js';
 import { migrations } from '../migrations/migrations.js';
@@ -59,6 +60,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormDraft,
       CanceledResponse,
       DiscordLink,
+      FormInvitation,
       Notification,
       NotificationSetting,
     ], // 새 엔티티는 여기에 추가
