@@ -1,6 +1,7 @@
 import type { DataSourceOptions } from 'typeorm';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DiscordLink } from '../discord/discord-link.entity.js';
+import { Template } from '../templates/template.entity.js';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import { Session } from '../auth/session.entity.js';
 import { FormMember } from '../forms/form-member.entity.js';
@@ -65,6 +66,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       Notification,
       NotificationSetting,
       FormReport,
+      Template,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만
