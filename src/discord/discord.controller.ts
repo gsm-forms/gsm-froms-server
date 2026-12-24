@@ -54,7 +54,10 @@ export class DiscordController {
     @Res() res: Response,
   ): Promise<void> {
     this.discord.assertCanLink(user);
-    const { url } = await this.oidc.start(DISCORD_PROVIDER, { link: true });
+    // state가 저장되기 전에 해제가 끼어들면 그 state가 살아남는다
+    const { url } = await this.discord.exclusively(user.id, () =>
+      this.oidc.start(DISCORD_PROVIDER, { link: true }),
+    );
     res.redirect(url);
   }
 
@@ -72,6 +75,8 @@ export class DiscordController {
     if ('error' in query) {
       settings.searchParams.set('discord', 'cancelled');
     } else {
+      // 승인하는 사이에 졸업·탈퇴가 반영됐을 수 있다
+      this.discord.assertCanLink(user);
       const finish = () =>
         this.oidc.finish(DISCORD_PROVIDER, query).catch((error) => {
           throw toCallbackError(error);

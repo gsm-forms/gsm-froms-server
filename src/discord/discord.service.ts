@@ -10,6 +10,7 @@ import {
 import { LockNotAcquiredError, Locks } from '@nestjs/locks';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Repository } from 'typeorm';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import type { Env } from '../config/env.schema.js';
@@ -24,6 +25,8 @@ const upstreamError = (message = 'Discord 서버 참여를 확인하지 못했�
 @Injectable()
 export class DiscordService {
   private readonly logger = new Logger(DiscordService.name);
+  // link()는 인증 패키지를 거쳐 불려서 잠금 신호를 인자로 받을 수 없다
+  private readonly lockSignal = new AsyncLocalStorage<AbortSignal>();
 
   constructor(
     @InjectRepository(DiscordLink)
@@ -67,6 +70,10 @@ export class DiscordService {
         code: 'NOT_IN_GUILD',
         message: '학교 Discord 서버에 참여한 뒤 다시 시도해 주세요',
       });
+    }
+    // 잠금을 잃었으면 그 사이 해제됐을 수 있어 저장하지 않는다
+    if (this.lockSignal.getStore()?.aborted) {
+      throw upstreamError('연동을 저장하지 못했습니다. 다시 시도해 주세요');
     }
     const values = { discordId, linkedAt: new Date() };
     try {
@@ -118,12 +125,14 @@ export class DiscordService {
     });
   }
 
-  /** 연동 콜백과 해제가 겹치지 않게 사용자별 DB 잠금을 잡는다 */
+  /** 연동 시작·콜백과 해제가 겹치지 않게 사용자별 DB 잠금을 잡는다 */
   async exclusively<T>(userId: number, run: () => Promise<T>): Promise<T> {
     try {
-      return await this.locks.withLock(`discord-link:${userId}`, run, {
-        wait: '30s',
-      });
+      return await this.locks.withLock(
+        `discord-link:${userId}`,
+        (lock) => this.lockSignal.run(lock.signal, run),
+        { wait: '30s' },
+      );
     } catch (error) {
       if (error instanceof LockNotAcquiredError) {
         throw upstreamError(

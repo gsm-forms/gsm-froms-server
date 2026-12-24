@@ -1,5 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
-import type { Locks } from '@nestjs/locks';
+import type { Lock, Locks } from '@nestjs/locks';
 import type { Repository } from 'typeorm';
 import type { OidcState } from '../auth/oidc-state.entity.js';
 import type { Env } from '../config/env.schema.js';
@@ -33,11 +33,11 @@ describe('DiscordService', () => {
     findOneBy: vi.fn(),
   };
   const fetchMock = vi.fn<() => Promise<Response>>();
-  const service = (values = env) =>
+  const service = (values = env, locks = {} as Locks) =>
     new DiscordService(
       links as unknown as Repository<DiscordLink>,
       {} as Repository<OidcState>,
-      {} as Locks,
+      locks,
       {
         get: (key: string) => values[key],
       } as unknown as ConfigService<Env, true>,
@@ -86,6 +86,18 @@ describe('DiscordService', () => {
     });
     links.existsBy.mockResolvedValueOnce(true);
     await expect(service().link(1, '123')).resolves.toBeUndefined();
+  });
+
+  it('잠금을 잃은 콜백은 저장하지 않는다', async () => {
+    const lost = {
+      withLock: (_: string, run: (lock: Lock) => unknown) =>
+        run({ signal: AbortSignal.abort() } as Lock),
+    } as unknown as Locks;
+    const discord = service(env, lost);
+    await expect(
+      discord.exclusively(1, () => discord.link(1, '123')),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(links.update).not.toHaveBeenCalled();
   });
 
   it.each<[string, () => Response, number]>([

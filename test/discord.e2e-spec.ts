@@ -7,6 +7,7 @@ import { App } from 'supertest/types.js';
 import { DataSource, In } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
+import { TypeOrmOidcStateStore } from './../src/auth/oidc-state.store.js';
 import { Session } from './../src/auth/session.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
@@ -221,6 +222,29 @@ describe('Discord (e2e)', () => {
     };
     expect((await link()).status).toBe(302);
     expect((await pending!).status).toBe(204);
+    expect((await get('/discord')).body.data.linked).toBe(false);
+  });
+
+  it('시작 처리 중에 해제해도 그 state로는 연동되지 않는다', async () => {
+    const store = app.get(TypeOrmOidcStateStore);
+    const save = store.saveOidcState.bind(store);
+    let pending: Promise<request.Response>;
+    vi.spyOn(store, 'saveOidcState').mockImplementationOnce(async (tx) => {
+      pending = unlink();
+      await setTimeout(300);
+      await save(tx);
+    });
+    const started = await authorize();
+    expect((await pending!).status).toBe(204);
+    const res = await callback(started).expect(400);
+    expect(res.body.error.code).toBe('STATE_MISMATCH');
+  });
+
+  it('승인하는 사이에 졸업하면 연동되지 않는다', async () => {
+    const started = await authorize();
+    await db.getRepository(User).update(ids[0], { studentRole: 'GRADUATE' });
+    const res = await callback(started).expect(403);
+    expect(res.body.error.code).toBe('NOT_ELIGIBLE');
     expect((await get('/discord')).body.data.linked).toBe(false);
   });
 
