@@ -41,6 +41,12 @@ describe('Templates (e2e)', () => {
         email: `templates-${datagsmId}@gsm.hs.kr`,
         status: 'ACTIVE' as const,
         objectType: 'STUDENT' as const,
+        // 공동작업자는 재학생이어야 한다
+        name: '템플릿학생',
+        studentRole: 'GENERAL_STUDENT' as const,
+        studentNumber: 3101,
+        grade: 3,
+        classNum: 1,
         syncedAt: new Date(),
       });
       const sid = randomBytes(32).toString('base64url');

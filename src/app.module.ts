@@ -5,6 +5,7 @@ import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CollaboratorsModule } from './collaborators/collaborators.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
 import { DiscordModule } from './discord/discord.module.js';
@@ -12,6 +13,7 @@ import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { ResponsesModule } from './responses/responses.module.js';
 import { ResultsModule } from './results/results.module.js';
 import { RosterModule } from './roster/roster.module.js';
@@ -40,6 +42,8 @@ import { UsersModule } from './users/users.module.js';
     PublishingModule,
     ResponsesModule,
     ResultsModule,
+    CollaboratorsModule,
+    ReportsModule,
     TemplatesModule,
   ],
   controllers: [AppController],

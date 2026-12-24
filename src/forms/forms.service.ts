@@ -5,9 +5,11 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { Page } from '../http/page.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
+import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
 import { loadContent } from './form-content.js';
@@ -19,7 +21,6 @@ import type { CreateForm, ListForms, UpdateForm } from './forms.schema.js';
 @Injectable()
 export class FormsService {
   constructor(
-    @InjectRepository(Form) private readonly forms: Repository<Form>,
     @InjectRepository(FormMember)
     private readonly members: Repository<FormMember>,
     private readonly dataSource: DataSource,
@@ -48,7 +49,10 @@ export class FormsService {
       .createQueryBuilder('m')
       .innerJoinAndSelect('m.form', 'f')
       .where('m.userId = :userId', { userId: user.id });
-    if (scope === 'owned') qb.andWhere("m.role = 'OWNER'");
+    // 재학생이 아니면 공유받은 폼에 접근할 수 없다 (FormAccess)
+    if (scope === 'owned' || ineligibleReason(user)) {
+      qb.andWhere("m.role = 'OWNER'");
+    }
     if (scope === 'shared') qb.andWhere("m.role <> 'OWNER'");
     if (status) qb.andWhere('f.status = :status', { status });
     if (keyword) {
@@ -92,39 +96,39 @@ export class FormsService {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    const { affected } = await this.forms
-      .createQueryBuilder()
-      .update(Form)
-      .set({ ...dto, revision: () => 'revision + 1' })
-      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
-      .where(
-        "id = :formId AND revision = :revision AND status IN ('DRAFT', 'PAUSED')",
-        { formId, revision },
-      )
-      .execute();
-    if (!affected) {
-      const form = await this.forms.findOneBy({ id: formId });
-      // 그 사이 삭제됐으면 충돌이 아니라 404
+    await this.dataSource.transaction(async (tx) => {
+      const form = await tx.findOne(Form, {
+        where: { id: formId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!form) throw formNotFound();
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
+      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
       if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
         throw new ConflictException({
           code: 'PUBLISHED_IMMUTABLE',
           message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
         });
       }
-      throw new ConflictException({
-        code: 'REVISION_CONFLICT',
-        message:
-          '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
+      if (form.revision !== revision) {
+        throw new ConflictException({
+          code: 'REVISION_CONFLICT',
+          message:
+            '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
+        });
+      }
+      await tx.update(Form, formId, {
+        ...dto,
+        revision: () => 'revision + 1',
       });
-    }
+    });
     return this.load(formId, role);
   }
 
   async remove(user: User, formId: number): Promise<void> {
     await this.access.require(formId, user, 'OWNER');
     await this.dataSource.transaction(async (tx) => {
-      // 제출(공유 잠금)이 끝난 뒤에 응답 수를 확인한다
+      // 제출(공유 잠금)과 신고 접수가 끝난 뒤에 응답·신고를 확인한다
       await tx.findOne(Form, {
         where: { id: formId },
         lock: { mode: 'pessimistic_write' },
@@ -133,6 +137,18 @@ export class FormsService {
         throw new ConflictException({
           code: 'HAS_RESPONSES',
           message: '응답이 있는 폼은 삭제할 수 없습니다. 대신 보관해 주세요',
+        });
+      }
+      // 신고 기록은 폼과 함께 지워진다. 기각된 신고만 있으면 지워도 된다
+      if (
+        await tx.existsBy(FormReport, {
+          formId,
+          status: In(['PENDING', 'SUSPENDED']),
+        })
+      ) {
+        throw new ConflictException({
+          code: 'HAS_REPORTS',
+          message: '신고를 처리 중인 폼은 삭제할 수 없습니다',
         });
       }
       await tx.delete(Form, { id: formId });

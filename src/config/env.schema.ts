@@ -35,7 +35,7 @@ export const envSchema = z.object({
         .map((e) => e.trim())
         .filter(Boolean),
     ),
-  // DataGSM refresh token 암호화 키: 32바이트의 base64
+  // DataGSM refresh token과 임시 저장 답의 암호화 키: 32바이트의 base64
   TOKEN_ENCRYPTION_KEY: z
     .base64()
     .refine((v) => Buffer.from(v, 'base64').length === 32, '32바이트여야 함'),
