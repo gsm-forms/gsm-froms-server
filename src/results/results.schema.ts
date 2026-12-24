@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { RESULT_VISIBILITIES } from '../forms/form.entity.js';
 import { pageQuery } from '../http/page.js';
 import { RECIPIENT_STATUSES } from '../reminders/reminder-recipient.entity.js';
+import { EXPORT_FORMATS } from './result-export.entity.js';
 
 const id = z.coerce.number().int().min(1).max(4294967295);
 
@@ -30,3 +32,33 @@ export const nonSubmittersSchema = z.object({
   ...pageQuery,
 });
 export type NonSubmitters = z.infer<typeof nonSubmittersSchema>;
+
+export const resultVisibilitySchema = z
+  .strictObject({
+    visibility: z.enum(RESULT_VISIBILITIES),
+    // 생략하면 그대로 두고, null이면 예약을 지운다
+    publishAt: z.iso
+      .datetime({ offset: true })
+      .transform((v) => new Date(v))
+      .nullable()
+      .optional(),
+  })
+  .refine(
+    (v) => v.visibility !== 'PRIVATE' || !v.publishAt,
+    '비공개에는 publishAt을 쓰지 않습니다',
+  );
+export type ResultVisibility = z.infer<typeof resultVisibilitySchema>;
+
+export const exportIdSchema = z.uuid();
+
+export const createExportSchema = z.strictObject({
+  format: z.enum(EXPORT_FORMATS),
+  columns: z.array(z.number().int().min(1)).min(1).max(200).optional(),
+  filter: z
+    .strictObject({
+      keyword: z.string().trim().max(100).optional(),
+      questionId: z.number().int().min(1).max(4294967295).optional(),
+    })
+    .optional(),
+});
+export type CreateExport = z.infer<typeof createExportSchema>;

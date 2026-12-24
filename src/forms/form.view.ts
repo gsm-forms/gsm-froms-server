@@ -1,3 +1,4 @@
+import { fileUrl } from '../files/file-url.js';
 import type { LogicRule } from '../logic/logic-rule.entity.js';
 import type { FormSection } from '../questions/form-section.entity.js';
 import type { Question } from '../questions/question.entity.js';
@@ -14,7 +15,9 @@ export const toCreated = ({ id, title, status, revision }: Form) => ({
   revision,
 });
 
-// 표지는 #22에서 채운다. 그 전까지는 빈 값으로 응답한다
+export const toCover = ({ coverFileId }: Form) =>
+  coverFileId ? { fileId: coverFileId, url: fileUrl(coverFileId) } : null;
+
 export const toDetail = (
   form: Form,
   role: FormRole,
@@ -25,7 +28,7 @@ export const toDetail = (
   id: form.id,
   title: form.title,
   description: form.description,
-  cover: null,
+  cover: toCover(form),
   sections: sections.map(toSection),
   questions: questions.map(toQuestion),
   logic: rules.map(toRule),

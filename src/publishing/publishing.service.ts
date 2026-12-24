@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -11,12 +12,15 @@ import { Interval } from '@nestjs/schedule';
 import { isDeepStrictEqual } from 'node:util';
 import QRCode from 'qrcode';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
+import { loadSeats } from '../capacity/seats.js';
 import type { Env } from '../config/env.schema.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
+import { toCover } from '../forms/form.view.js';
 import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
+import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { rosterUnverified } from '../roster/roster-state.js';
@@ -52,6 +56,14 @@ export class PublishingService {
       const latest = await this.latestVersion(tx, formId);
       let version = latest?.version ?? null;
       if (next.status === 'PUBLISHED' || next.status === 'SCHEDULED') {
+        // 운영자가 신고로 정지한 폼은 신고가 기각될 때까지 다시 열 수 없다
+        if (await tx.existsBy(FormReport, { formId, status: 'SUSPENDED' })) {
+          throw new ConflictException({
+            code: 'FORM_SUSPENDED',
+            message:
+              '신고 처리로 정지된 폼입니다. 서비스 운영자에게 문의해 주세요',
+          });
+        }
         const content = await this.snapshot(tx, form);
         if (!latest || !isDeepStrictEqual(latest.content, content)) {
           version = (version ?? 0) + 1;
@@ -77,9 +89,9 @@ export class PublishingService {
     user: User,
     formId: number,
     revision: number | null,
-    dto: Settings,
+    dto: Settings & { resultPublishAt?: Date | null },
   ) {
-    await this.access.require(formId, user, 'OWNER', 'EDITOR');
+    const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
     if (revision === null) {
       throw new HttpException(
         {
@@ -90,12 +102,26 @@ export class PublishingService {
       );
     }
     return this.locked(formId, async (tx, form) => {
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       if (revision !== form.revision) {
         throw new ConflictException({
           code: 'REVISION_CONFLICT',
           message:
             '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
         });
+      }
+      // 설정 전체를 그대로 다시 보내는 편집자는 막지 않는다
+      if (
+        role !== 'OWNER' &&
+        dto.resultVisibility !== undefined &&
+        dto.resultVisibility !== form.resultVisibility
+      ) {
+        throw new ForbiddenException(
+          '결과 공개 설정은 소유자만 바꿀 수 있습니다',
+        );
+      }
+      if (dto.resultVisibility === 'PRIVATE') {
+        dto = { ...dto, resultPublishAt: null };
       }
       const now = new Date();
       if (dto.closeAt && dto.closeAt <= now) {
@@ -119,6 +145,13 @@ export class PublishingService {
         await tx.existsBy(FormVersion, { formId }),
         await tx.existsBy(FormResponse, { formId }),
       );
+      // 정원은 실명 폼에만 적용되므로, 익명으로 바꿔 정원이 조용히 풀리지 않게 한다
+      if (next.anonymity !== 'NAMED' && (await loadSeats(tx, formId)).length) {
+        throw new ConflictException({
+          code: 'ANONYMITY_LOCKED',
+          message: '정원이 있는 폼은 익명으로 바꿀 수 없습니다',
+        });
+      }
       await tx.update(Form, formId, {
         ...dto,
         revision: () => 'revision + 1',
@@ -130,6 +163,7 @@ export class PublishingService {
   async setAudience(user: User, formId: number, audience: Audience) {
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.locked(formId, async (tx) => {
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       const studentIds = await this.targets(tx, audience);
       const snapshotAt = new Date();
       await tx.save(FormAudience, {
@@ -145,19 +179,19 @@ export class PublishingService {
   }
 
   async previewAudience(user: User, formId: number, audience: Audience) {
-    await this.access.require(formId, user, 'OWNER', 'EDITOR');
+    const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {
       const after = await this.targets(tx, audience);
       const current = await tx.findOneBy(FormAudience, { formId });
       const before =
         current?.studentIds ?? (await this.targets(tx, { type: 'ALL' }));
       const [was, will] = [new Set(before), new Set(after)];
-      // 익명 비연결 폼은 대상을 좁혀 보며 누가 냈는지 알아낼 수 있어 세지 않는다
+      // 대상을 한 명씩 빼 보면 누가 냈는지 알아낼 수 있다. 미제출자 명단처럼 실명 폼만, 명단을 못 보는 편집자는 빼고 준다
       const form = await tx.findOneByOrFail(Form, { id: formId });
       const submitted =
-        form.anonymity === 'UNLINKED'
-          ? null
-          : await submittedStudentIds(tx, formId);
+        role === 'OWNER' && form.anonymity === 'NAMED'
+          ? await submittedStudentIds(tx, formId)
+          : null;
       return {
         before: before.length,
         after: after.length,
@@ -286,7 +320,9 @@ export class PublishingService {
         message: '제목과 질문이 있어야 게시할 수 있습니다',
       });
     }
+    const cover = toCover(form);
     return {
+      ...(cover && { cover }),
       title: form.title,
       description: form.description,
       sections: sections.map(toSection),

@@ -1,9 +1,29 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { formIdSchema } from '../forms/forms.schema.js';
 import { requireIdempotencyKey } from '../http/idempotency-key.js';
 import type { User } from '../users/user.entity.js';
-import { type Submit, submitSchema } from './responses.schema.js';
+import {
+  type Edit,
+  editSchema,
+  type MyResponses,
+  myResponsesSchema,
+  type SaveDraft,
+  saveDraftSchema,
+  type Submit,
+  submitSchema,
+} from './responses.schema.js';
 import { ResponsesService } from './responses.service.js';
 
 @Controller('forms/:formId')
@@ -16,6 +36,50 @@ export class ResponsesController {
     @Param('formId', { schema: formIdSchema }) formId: number,
   ) {
     return this.responses.respondForm(user, formId);
+  }
+
+  @Get('respond/draft')
+  draft(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+  ) {
+    return this.responses.draft(user, formId);
+  }
+
+  @Put('respond/draft')
+  saveDraft(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+    @Body({ schema: saveDraftSchema }) body: SaveDraft,
+  ) {
+    return this.responses.saveDraft(user, formId, body);
+  }
+
+  // 결과 조회의 responses/:responseId보다 먼저 잡혀야 한다 (AppModule의 import 순서)
+  @Get('responses/me')
+  myResponse(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+  ) {
+    return this.responses.myResponse(user, formId);
+  }
+
+  @Put('responses/me')
+  edit(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+    @Body({ schema: editSchema }) body: Edit,
+  ) {
+    return this.responses.edit(user, formId, body);
+  }
+
+  @Delete('responses/me')
+  @HttpCode(204)
+  cancel(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+  ) {
+    return this.responses.cancel(user, formId);
   }
 
   @Post('responses')
@@ -32,5 +96,18 @@ export class ResponsesController {
       requireIdempotencyKey(key),
       body,
     );
+  }
+}
+
+@Controller('responses')
+export class MyResponsesController {
+  constructor(private readonly responses: ResponsesService) {}
+
+  @Get('me')
+  list(
+    @CurrentUser() user: User,
+    @Query({ schema: myResponsesSchema }) query: MyResponses,
+  ) {
+    return this.responses.myResponses(user, query);
   }
 }

@@ -9,6 +9,7 @@ type SettingsColumns = Pick<
   | 'editUntil'
   | 'anonymity'
   | 'resultVisibility'
+  | 'resultPublishAt'
 >;
 
 export const toSettings = (f: SettingsColumns) => ({
@@ -19,6 +20,7 @@ export const toSettings = (f: SettingsColumns) => ({
   editUntil: f.editUntil,
   anonymity: f.anonymity,
   resultVisibility: f.resultVisibility,
+  resultPublishAt: f.resultPublishAt,
 });
 
 export const respondUrl = (frontendUrl: string, formId: number) =>

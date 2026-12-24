@@ -14,6 +14,12 @@ export type Answer = {
   value: string | number | string[] | Record<string, string>;
 };
 
+export type PastAnswers = {
+  version: number;
+  answers: Answer[];
+  submittedAt: string;
+};
+
 @Entity('form_responses')
 @Index('idx_form_responses_form', ['formId', 'version'])
 export class FormResponse {
@@ -24,7 +30,7 @@ export class FormResponse {
   @Column({ type: 'int', unsigned: true })
   formId: number;
 
-  // 응답한 게시 버전 (form_versions)
+  // 응답한 게시 버전 (form_versions). 수정하면 그때의 최신 버전이 된다
   @Column({ type: 'int', unsigned: true })
   version: number;
 
@@ -41,6 +47,14 @@ export class FormResponse {
 
   @Column({ type: 'datetime', precision: 3 })
   submittedAt: Date;
+
+  // 수정한 적 없으면 null
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  updatedAt: Date | null;
+
+  // 수정 전의 답들(오래된 것부터). 결과 조회에는 싣지 않는다
+  @Column({ type: 'json', nullable: true, select: false })
+  history: PastAnswers[] | null;
 
   @ManyToOne(() => Form, { onDelete: 'CASCADE' })
   @JoinColumn({
