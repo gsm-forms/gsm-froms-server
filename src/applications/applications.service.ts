@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { assertReinstatable, lockCapacities } from '../capacity/seats.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
@@ -77,6 +78,7 @@ export class ApplicationsService {
     }
     const status = dto.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     return this.dataSource.transaction(async (tx) => {
+      await lockCapacities(tx, formId); // 다시 승인할 때 제출과 차례로 돈다
       // 응답 행을 잠가 같은 신청의 검토·취소가 차례로 돌게 한다
       const response = await tx.findOne(FormResponse, {
         select: { id: true },
@@ -90,6 +92,9 @@ export class ApplicationsService {
           code: 'ALREADY_CANCELED',
           message: '취소된 신청입니다',
         });
+      }
+      if (current?.status === 'REJECTED' && status === 'APPROVED') {
+        await assertReinstatable(tx, formId, responseId);
       }
       await tx.save(ApplicationReview, {
         responseId,

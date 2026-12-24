@@ -123,7 +123,13 @@ describe('Capacity (e2e)', () => {
       call(method, `/forms/${formId}/responses/me`, i).send(
         value && { answers: [{ questionId: question.id, value }] },
       );
+    const review = (responseId: string, decision: 'APPROVE' | 'REJECT') =>
+      call('post', `/forms/${formId}/applications/${responseId}/review`).send({
+        decision,
+        reason: '사유',
+      });
     return {
+      review,
       optionId,
       otherId,
       mine,
@@ -201,6 +207,34 @@ describe('Capacity (e2e)', () => {
     });
     await open.mine('delete', 2).expect(204);
     expect((await open.view(1))[0].mine.status).toBe('CONFIRMED');
+  });
+
+  it('반려하면 자리가 비고, 다시 승인해 남을 밀어낼 수는 없다', async () => {
+    const open = await publish();
+    await open.setCapacity({ capacity: 1 }).expect(200);
+    const first = (await open.submit(1).expect(201)).body.data.responseId;
+    await open.submit(2).expect(201);
+    await open.review(first, 'REJECT').expect(200);
+    expect((await open.view(2))[0]).toMatchObject({
+      taken: 1,
+      waiting: 0,
+      mine: { status: 'CONFIRMED' },
+    });
+    expect((await open.view(1))[0].mine).toBeNull();
+    expect((await open.promote(first).expect(200)).body.data).toEqual({
+      status: 'REJECTED',
+    });
+    const full = await open.review(first, 'APPROVE').expect(409);
+    expect(full.body.error.code).toBe('NO_CAPACITY');
+    await open.setCapacity({ capacity: 2 }).expect(200);
+    await open.review(first, 'APPROVE').expect(200);
+
+    const closed = await publish();
+    await closed.setCapacity({ capacity: 1, waitlist: false }).expect(200);
+    const gone = (await closed.submit(1).expect(201)).body.data.responseId;
+    await closed.review(gone, 'REJECT').expect(200);
+    await closed.submit(2).expect(201);
+    await closed.review(gone, 'APPROVE').expect(409);
   });
 
   it('유형을 바꾼 선택지의 정원은 적용하지 않는다', async () => {

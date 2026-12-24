@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
@@ -102,6 +103,10 @@ export class CapacityService {
     return this.dataSource.transaction(async (tx) => {
       if (!(await tx.existsBy(FormResponse, { id: responseId, formId }))) {
         throw new NotFoundException('응답을 찾을 수 없습니다');
+      }
+      const rejected = { responseId, status: 'REJECTED' as const };
+      if (await tx.existsBy(ApplicationReview, rejected)) {
+        return { status: 'REJECTED' };
       }
       const seats = await loadSeats(tx, formId);
       if (seats.some((c) => seatOf(c, responseId)?.status === 'WAITING')) {

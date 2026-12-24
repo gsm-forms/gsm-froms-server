@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { Question, type QuestionType } from '../questions/question.entity.js';
 import {
@@ -75,8 +76,22 @@ export function seatOf(
 }
 
 // shortcut: 답이 JSON이라 전부 읽어 센다. 1인 1응답이라 전교생 수가 상한이고, 그보다 커지면 좌석 테이블로 옮긴다
-export const loadResponses = (tx: EntityManager, formId: number) =>
-  tx.find(FormResponse, {
+/** 자리를 가질 수 있는 응답들. 반려한 신청은 빠지고, `keep`은 반려 상태여도 넣는다 */
+export async function loadResponses(
+  tx: EntityManager,
+  formId: number,
+  keep?: string,
+) {
+  const rejected = new Set(
+    (
+      await tx.findBy(ApplicationReview, {
+        status: 'REJECTED',
+        response: { formId },
+      })
+    ).map((r) => r.responseId),
+  );
+  rejected.delete(keep!);
+  const all = await tx.find(FormResponse, {
     select: {
       id: true,
       answers: true,
@@ -86,11 +101,14 @@ export const loadResponses = (tx: EntityManager, formId: number) =>
     },
     where: { formId },
   });
+  return all.filter((r) => !rejected.has(r.id));
+}
 
 /** 지금 적용되는 정원들. 익명 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */
 export async function loadSeats(
   tx: EntityManager,
   formId: number,
+  keep?: string,
 ): Promise<OptionSeats[]> {
   const rows = await tx.find(OptionCapacity, {
     where: { formId },
@@ -99,7 +117,7 @@ export async function loadSeats(
   if (!rows.length) return [];
   if (!(await tx.existsBy(Form, { id: formId, anonymity: 'NAMED' }))) return [];
   const questions = await tx.findBy(Question, { formId });
-  const responses = await loadResponses(tx, formId);
+  const responses = await loadResponses(tx, formId, keep);
   return rows
     .filter((c) => limitableQuestion(questions, c.optionId))
     .map((c) => Object.assign(c, { responseIds: pickers(responses, c) }));
@@ -115,6 +133,33 @@ export const lockCapacities = (tx: EntityManager, formId: number) =>
     lock: { mode: 'pessimistic_write' },
   });
 
+const noCapacity = (full: OptionSeats[]) =>
+  new ConflictException({
+    code: 'NO_CAPACITY',
+    message: '정원이 찼어요',
+    details: full.map((c) => ({
+      field: `answers.${c.questionId}`,
+      message: '정원이 찼어요',
+    })),
+  });
+
+/**
+ * 반려한 신청을 다시 승인하면 원래 순번으로 돌아온다. 그 사이 찬 자리에서 누가 밀려나거나
+ * 대기열 없는 선택지가 넘치면 409. lockCapacities로 잠근 뒤에 부른다
+ */
+export async function assertReinstatable(
+  tx: EntityManager,
+  formId: number,
+  responseId: string,
+) {
+  const full = (await loadSeats(tx, formId, responseId)).filter((c) => {
+    const at = c.responseIds.indexOf(responseId);
+    const othersFull = c.responseIds.length > c.capacity;
+    return at >= 0 && othersFull && (!c.waitlist || at < c.capacity);
+  });
+  if (full.length) throw noCapacity(full);
+}
+
 /** 대기열을 끈 선택지가 다 찼으면 409. 수정이면 이미 가진 자리는 그대로 둔다. lockCapacities로 잠근 뒤에 부른다 */
 export async function assertSeats(
   tx: EntityManager,
@@ -129,14 +174,5 @@ export async function assertSeats(
       !(editing && c.responseIds.includes(editing)) &&
       c.responseIds.length >= c.capacity,
   );
-  if (full.length) {
-    throw new ConflictException({
-      code: 'NO_CAPACITY',
-      message: '정원이 찼어요',
-      details: full.map((c) => ({
-        field: `answers.${c.questionId}`,
-        message: '정원이 찼어요',
-      })),
-    });
-  }
+  if (full.length) throw noCapacity(full);
 }
