@@ -12,7 +12,7 @@ import type { Response } from 'express';
 const DEFAULT_CODES: Record<number, string> = {
   400: 'VALIDATION_FAILED',
   401: 'UNAUTHENTICATED',
-  413: 'FILE_TOO_LARGE', // multer의 크기 제한
+  413: 'PAYLOAD_TOO_LARGE', // 본문 파서의 크기 제한
   429: 'RATE_LIMITED',
   502: 'UPSTREAM_ERROR',
 };
@@ -38,9 +38,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
       retryAfter?: string | null; // 429에서 Retry-After 헤더로 보낸다
     };
     if (body.retryAfter) res.setHeader('Retry-After', body.retryAfter);
+    // Nest가 multer의 파일 크기 초과를 413으로 바꿀 때 원래 에러를 cause에 남긴다
+    const multerLimit =
+      status === 413 && (exception.cause as Error)?.name === 'MulterError';
     res.status(status).json({
       error: {
-        code: body.code ?? DEFAULT_CODES[status] ?? HttpStatus[status],
+        code: multerLimit
+          ? 'FILE_TOO_LARGE'
+          : (body.code ?? DEFAULT_CODES[status] ?? HttpStatus[status]),
         message: [body.message ?? exception.message].flat().join('; '),
         details: body.details,
       },

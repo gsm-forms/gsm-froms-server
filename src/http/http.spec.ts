@@ -2,6 +2,7 @@ import {
   ArgumentsHost,
   ConflictException,
   HttpException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ApiExceptionFilter } from './api-exception.filter.js';
@@ -52,6 +53,16 @@ describe('API 에러 형식', () => {
     expect(status).toBe(429);
     expect(setHeader).toHaveBeenCalledWith('Retry-After', '30');
     expect(JSON.stringify(body)).not.toContain('retryAfter');
+  });
+
+  it('413은 파일 크기 초과와 본문 크기 초과를 구분', () => {
+    const file = new PayloadTooLargeException('File too large', {
+      cause: Object.assign(new Error(), { name: 'MulterError' }),
+    });
+    expect(respond(file).body.error.code).toBe('FILE_TOO_LARGE');
+    expect(respond(new PayloadTooLargeException()).body.error.code).toBe(
+      'PAYLOAD_TOO_LARGE',
+    );
   });
 
   it('예상 못 한 에러는 내부 내용을 숨김', () => {
