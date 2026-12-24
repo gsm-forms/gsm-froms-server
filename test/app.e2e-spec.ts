@@ -28,6 +28,13 @@ describe('App (e2e)', () => {
       .expect({ data: 'Hello World!', meta: {} });
   });
 
+  it('/health는 로그인 없이 DB까지 확인', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/health')
+      .expect(200)
+      .expect({ data: { status: 'ok' }, meta: {} });
+  });
+
   it('없는 경로는 { error }', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/nope')
