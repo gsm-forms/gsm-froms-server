@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+// .env.example처럼 비워 둔 값은 미설정으로 본다
+const optional = z
+  .string()
+  .optional()
+  .transform((v) => v || undefined);
+
 export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   DB_HOST: z.string().min(1),
@@ -12,11 +18,13 @@ export const envSchema = z.object({
   DATAGSM_REDIRECT_URI: z.url(),
   FRONTEND_URL: z.url(),
   // 명단 동기화(student:read) OpenAPI 키. 30일마다 만료되며, 없으면 동기화만 막힌다
-  // .env.example처럼 비워 둔 값은 미설정으로 본다
-  DATAGSM_OPENAPI_KEY: z
-    .string()
-    .optional()
-    .transform((v) => v || undefined),
+  DATAGSM_OPENAPI_KEY: optional,
+  // Discord 앱·봇. 비워 두면 Discord 연동만 막힌다
+  DISCORD_CLIENT_ID: optional,
+  DISCORD_CLIENT_SECRET: optional,
+  DISCORD_REDIRECT_URI: optional.pipe(z.url().optional()),
+  DISCORD_BOT_TOKEN: optional,
+  DISCORD_GUILD_ID: optional,
   // 명단 동기화를 실행할 수 있는 서비스 운영자 이메일 (쉼표로 구분)
   OPERATOR_EMAILS: z
     .string()

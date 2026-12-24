@@ -32,8 +32,11 @@ export const dataGsmFetch: typeof fetch = async (input, init) => {
   });
 };
 
-// fn 안에서 DataGSM이 429를 내고 fn이 실패했으면 RATE_LIMITED로 바꾼다
-export async function withRateLimit<T>(fn: () => Promise<T>): Promise<T> {
+// fn 안에서 인증 제공자(dataGsmFetch를 거치는 모든 요청)가 429를 내고 fn이 실패했으면 RATE_LIMITED로 바꾼다
+export async function withRateLimit<T>(
+  fn: () => Promise<T>,
+  provider = 'DataGSM',
+): Promise<T> {
   const store: { retryAfter?: string | null } = {};
   try {
     return await upstream.run(store, fn);
@@ -42,7 +45,7 @@ export async function withRateLimit<T>(fn: () => Promise<T>): Promise<T> {
     throw new HttpException(
       {
         code: 'RATE_LIMITED',
-        message: 'DataGSM 호출 한도를 넘었습니다',
+        message: `${provider} 호출 한도를 넘었습니다`,
         retryAfter: store.retryAfter,
       },
       HttpStatus.TOO_MANY_REQUESTS,

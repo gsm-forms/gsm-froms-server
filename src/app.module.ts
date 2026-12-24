@@ -7,6 +7,7 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
+import { DiscordModule } from './discord/discord.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { LogicModule } from './logic/logic.module.js';
 import { PublishingModule } from './publishing/publishing.module.js';
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module.js';
     DatabaseLocksModule,
     AuthModule,
     UsersModule,
+    DiscordModule,
     FormsModule,
     QuestionsModule,
     LogicModule,

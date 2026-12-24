@@ -23,7 +23,7 @@ export function ineligibleReason(user: User): IneligibleReason | null {
   return required.includes(null) ? 'MISSING_STUDENT_INFO' : null;
 }
 
-export function toProfile(user: User) {
+export function toProfile(user: User, discordLinked: boolean) {
   const reason = ineligibleReason(user);
   return {
     id: user.id,
@@ -34,6 +34,6 @@ export function toProfile(user: User) {
     eligible: reason === null,
     ineligibleReason: reason,
     syncedAt: user.syncedAt,
-    discordLinked: false, // shortcut: Discord 연동(#17)이 생기면 실제 값으로 바꾼다
+    discordLinked,
   };
 }
