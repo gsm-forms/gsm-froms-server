@@ -1,4 +1,5 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
+import type { Cell } from './export.rules.js';
 
 export const EXPORT_FORMATS = ['CSV', 'XLSX'] as const;
 
@@ -32,6 +33,11 @@ export class ResultExport {
 
   @Column({ type: 'datetime', precision: 3 })
   expiresAt: Date;
+
+  // 요청한 시점의 표. 개인정보라 만료되면 비운다
+  // 크기 때문에 내려받을 때만 읽는다
+  @Column({ type: 'json', nullable: true, select: false })
+  snapshot: Cell[][] | null;
 
   // 마지막으로 내려받은 시각
   @Column({ type: 'datetime', precision: 3, nullable: true })
