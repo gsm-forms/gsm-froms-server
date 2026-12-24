@@ -5,6 +5,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
+import { DiscordLink } from './../src/discord/discord-link.entity.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
@@ -15,6 +16,7 @@ import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
 const DATAGSM_ID = '987654361';
+const LINKED_ID = '987654349';
 
 describe('Results (e2e)', () => {
   let app: INestApplication<App>;
@@ -63,6 +65,20 @@ describe('Results (e2e)', () => {
       })),
     );
     studentIds = students.map((s) => s.id);
+    // 아직 제출하지 않은 학생의 계정은 Discord를 연동했다
+    const other = await db.getRepository(User).save({
+      datagsmId: LINKED_ID,
+      email: 'results-e2e-linked@gsm.hs.kr',
+      status: 'ACTIVE' as const,
+      name: '결과학생2',
+      studentNumber: 2102,
+      syncedAt: new Date(),
+    });
+    await db.getRepository(DiscordLink).insert({
+      userId: other.id,
+      discordId: LINKED_ID,
+      linkedAt: new Date(),
+    });
     ({ id: syncId } = await db.getRepository(RosterSync).save({
       state: 'SUCCEEDED' as const,
       startedAt: new Date(),
@@ -75,6 +91,7 @@ describe('Results (e2e)', () => {
     await db.getRepository(RosterStudent).delete(studentIds);
     await db.getRepository(RosterSync).delete(syncId);
     await db.getRepository(User).delete({ datagsmId: DATAGSM_ID });
+    await db.getRepository(User).delete({ datagsmId: LINKED_ID });
     await app.close();
   });
 
@@ -164,10 +181,14 @@ describe('Results (e2e)', () => {
       targetCount: 2,
       submittedCount: 1,
       notSubmittedCount: 1,
+      discordLinkedCount: 1,
+      notLinkedCount: 1,
       rosterStatus: 'VERIFIED',
     });
     const missing = await results(formId, 'non-submitters').expect(200);
-    expect(missing.body.data).toMatchObject([{ studentId: studentIds[1] }]);
+    expect(missing.body.data).toMatchObject([
+      { studentId: studentIds[1], discordLinked: true },
+    ]);
     const filtered = await results(formId, 'non-submitters?grade=1');
     expect(filtered.body.data).toEqual([]);
 

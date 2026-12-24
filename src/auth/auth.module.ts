@@ -1,8 +1,13 @@
-import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthenticationModule, type OidcRequest } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { Env } from '../config/env.schema.js';
+import { DiscordModule } from '../discord/discord.module.js';
+import {
+  DISCORD_PROVIDER,
+  discordProvider,
+} from '../discord/discord.provider.js';
 import { User } from '../users/user.entity.js';
 import {
   DATAGSM_PROVIDER,
@@ -23,6 +28,7 @@ import { TypeOrmSessionStore } from './session.store.js';
 // import하면 모든 라우트가 로그인 필수가 된다. 열어 둘 라우트에는 @Public()
 @Module({
   imports: [
+    DiscordModule,
     TypeOrmModule.forFeature([User, Session, DataGsmToken, OidcState]),
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
@@ -37,10 +43,21 @@ import { TypeOrmSessionStore } from './session.store.js';
           ],
         },
         oidc: {
-          callbackUrl: config.get('DATAGSM_REDIRECT_URI', { infer: true }),
+          // Discord 연동 라우트에서만 콜백 주소가 다르다
+          callbackUrl: (request: OidcRequest) => {
+            // 타입에는 없지만 Express 요청이라 url이 있다
+            const { url } = request as OidcRequest & { url?: string };
+            return (
+              (url?.split('?')[0].includes('/users/me/discord/') &&
+                config.get('DISCORD_REDIRECT_URI', { infer: true })) ||
+              config.get('DATAGSM_REDIRECT_URI', { infer: true })
+            );
+          },
           fetch: dataGsmFetch,
-          providers: {
-            [DATAGSM_PROVIDER]: {
+          providers: (name: string) => {
+            if (name === DISCORD_PROVIDER) return discordProvider(config);
+            if (name !== DATAGSM_PROVIDER) return undefined;
+            return {
               issuer: DATAGSM_ISSUER,
               clientId: config.get('DATAGSM_CLIENT_ID', { infer: true }),
               clientSecret: config.get('DATAGSM_CLIENT_SECRET', {
@@ -48,7 +65,7 @@ import { TypeOrmSessionStore } from './session.store.js';
               }),
               scopes: DATAGSM_SCOPES,
               idTokenAlgorithms: ['RS256' as const],
-            },
+            };
           },
         },
       }),

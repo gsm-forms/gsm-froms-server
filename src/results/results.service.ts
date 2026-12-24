@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, type EntityManager, In } from 'typeorm';
+import { linkedStudentIds } from '../discord/linked-students.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
@@ -140,13 +141,14 @@ export class ResultsService {
           targets.length,
         );
       }
+      const linked = new Set(await linkedStudentIds(tx));
+      const discordLinkedCount = targets.filter((s) => linked.has(s.id)).length;
       return {
         targetCount: targets.length,
         submittedCount,
         notSubmittedCount: targets.length - submittedCount,
-        // shortcut: Discord 연동(#17)이 생기면 대상 중 연동한 수를 센다
-        discordLinkedCount: 0,
-        notLinkedCount: targets.length,
+        discordLinkedCount,
+        notLinkedCount: targets.length - discordLinkedCount,
         rosterSyncedAt: roster.syncedAt,
         rosterStatus: roster.status,
       };
@@ -169,6 +171,7 @@ export class ResultsService {
         throw rosterUnverified();
       }
       const submitted = new Set(await submittedStudentIds(tx, formId));
+      const linked = new Set(await linkedStudentIds(tx));
       const found = (await this.targets(tx, formId)).filter(
         (s) =>
           !submitted.has(s.id) &&
@@ -181,7 +184,7 @@ export class ResultsService {
           studentId: id,
           name,
           studentNumber,
-          discordLinked: false, // shortcut: Discord 연동(#17) 뒤에 채운다
+          discordLinked: linked.has(id),
           lastDmStatus: null, // shortcut: DM 발송(#18) 뒤에 채운다
         }));
       return new Page(rows, { page, size, totalCount: found.length });
