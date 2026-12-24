@@ -15,6 +15,12 @@ import {
   LessThanOrEqual,
   MoreThan,
 } from 'typeorm';
+import {
+  assertSeats,
+  loadSeats,
+  lockCapacities,
+  seatOf,
+} from '../capacity/seats.js';
 import { decrypt, encrypt } from '../auth/token-cipher.js';
 import type { Env } from '../config/env.schema.js';
 import { attachFiles } from '../files/attach-files.js';
@@ -122,7 +128,20 @@ export class ResponsesService {
     });
   }
 
+  /** 제출하고, 정원이 있는 선택지를 골랐으면 확정·대기 상태를 붙여 돌려준다 */
   async submit(user: User, formId: number, key: string, dto: Submit) {
+    const receipt = await this.save(user, formId, key, dto);
+    const seats = await loadSeats(this.dataSource.manager, formId);
+    return {
+      ...receipt,
+      seats: seats.flatMap((c) => {
+        const seat = seatOf(c, receipt.responseId);
+        return seat ? [{ optionId: c.optionId, ...seat }] : [];
+      }),
+    };
+  }
+
+  private async save(user: User, formId: number, key: string, dto: Submit) {
     const id = sha256(`${formId}:${user.id}:${key.toLowerCase()}`);
     const requestHash = sha256(JSON.stringify(dto));
     // 같은 키의 재시도는 그 사이 마감됐어도 처음 결과를 돌려준다
@@ -144,6 +163,7 @@ export class ResponsesService {
       .transaction(async (tx) => {
         const form = await this.lockForm(tx, formId);
         await this.lockUser(tx, user);
+        await lockCapacities(tx, formId);
         if (await tx.existsBy(CanceledResponse, { id })) {
           throw new ConflictException({
             code: 'RESPONSE_CANCELED',
@@ -162,6 +182,7 @@ export class ResponsesService {
           });
         }
         const answers = checkAnswers(content, dto.answers);
+        await assertSeats(tx, formId, answers);
         await tx.insert(FormSubmission, { formId, userId: user.id });
         const response = tx.create(FormResponse, {
           id,
@@ -300,14 +321,17 @@ export class ResponsesService {
     return this.dataSource.transaction(async (tx) => {
       const form = await this.lockForm(tx, formId);
       await this.lockUser(tx, user);
+      await lockCapacities(tx, formId);
       // 응답자는 최신 버전 화면만 보므로 다시 게시했으면 최신 버전으로 검사한다
       const { content, version } = await this.open(tx, user, form);
       assertEditable(form!, new Date());
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
+      const checked = checkAnswers(content, answers);
+      await assertSeats(tx, formId, checked, mine.id);
       const next = {
         version,
-        answers: checkAnswers(content, answers),
+        answers: checked,
         updatedAt: new Date(),
         history: pushHistory(mine),
       };

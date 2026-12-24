@@ -1,4 +1,5 @@
 import type { DataSourceOptions } from 'typeorm';
+import { OptionCapacity } from '../capacity/option-capacity.entity.js';
 import { ApplicationReview } from '../applications/application-review.entity.js';
 import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DiscordLink } from '../discord/discord-link.entity.js';
@@ -73,6 +74,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       StoredFile,
       FormReport,
       Template,
+      OptionCapacity,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만

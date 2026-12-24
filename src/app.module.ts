@@ -6,6 +6,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { ApplicationsModule } from './applications/applications.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { CapacityModule } from './capacity/capacity.module.js';
 import { CollaboratorsModule } from './collaborators/collaborators.module.js';
 import { DatabaseModule } from './config/database.module.js';
 import { envSchema } from './config/env.schema.js';
@@ -49,6 +50,7 @@ import { UsersModule } from './users/users.module.js';
     ReportsModule,
     TemplatesModule,
     FilesModule,
+    CapacityModule,
   ],
   controllers: [AppController],
   providers: [

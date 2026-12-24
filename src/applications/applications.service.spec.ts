@@ -14,6 +14,7 @@ function setup(status?: string, found = true) {
     findOne: vi.fn().mockResolvedValue(found ? { id: 'r' } : null),
     findOneBy: vi.fn().mockResolvedValue(status ? { status } : null),
     save,
+    find: vi.fn().mockResolvedValue([]), // 정원 없는 폼
   };
   const service = new ApplicationsService(
     {
