@@ -9,6 +9,7 @@ import { DataSource, In, Repository } from 'typeorm';
 import { Page } from '../http/page.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
+import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
 import { loadContent } from './form-content.js';
@@ -20,7 +21,6 @@ import type { CreateForm, ListForms, UpdateForm } from './forms.schema.js';
 @Injectable()
 export class FormsService {
   constructor(
-    @InjectRepository(Form) private readonly forms: Repository<Form>,
     @InjectRepository(FormMember)
     private readonly members: Repository<FormMember>,
     private readonly dataSource: DataSource,
@@ -49,7 +49,10 @@ export class FormsService {
       .createQueryBuilder('m')
       .innerJoinAndSelect('m.form', 'f')
       .where('m.userId = :userId', { userId: user.id });
-    if (scope === 'owned') qb.andWhere("m.role = 'OWNER'");
+    // 재학생이 아니면 공유받은 폼에 접근할 수 없다 (FormAccess)
+    if (scope === 'owned' || ineligibleReason(user)) {
+      qb.andWhere("m.role = 'OWNER'");
+    }
     if (scope === 'shared') qb.andWhere("m.role <> 'OWNER'");
     if (status) qb.andWhere('f.status = :status', { status });
     if (keyword) {
@@ -93,32 +96,32 @@ export class FormsService {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    const { affected } = await this.forms
-      .createQueryBuilder()
-      .update(Form)
-      .set({ ...dto, revision: () => 'revision + 1' })
-      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
-      .where(
-        "id = :formId AND revision = :revision AND status IN ('DRAFT', 'PAUSED')",
-        { formId, revision },
-      )
-      .execute();
-    if (!affected) {
-      const form = await this.forms.findOneBy({ id: formId });
-      // 그 사이 삭제됐으면 충돌이 아니라 404
+    await this.dataSource.transaction(async (tx) => {
+      const form = await tx.findOne(Form, {
+        where: { id: formId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!form) throw formNotFound();
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
+      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
       if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
         throw new ConflictException({
           code: 'PUBLISHED_IMMUTABLE',
           message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
         });
       }
-      throw new ConflictException({
-        code: 'REVISION_CONFLICT',
-        message:
-          '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
+      if (form.revision !== revision) {
+        throw new ConflictException({
+          code: 'REVISION_CONFLICT',
+          message:
+            '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
+        });
+      }
+      await tx.update(Form, formId, {
+        ...dto,
+        revision: () => 'revision + 1',
       });
-    }
+    });
     return this.load(formId, role);
   }
 

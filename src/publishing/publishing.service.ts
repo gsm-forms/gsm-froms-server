@@ -98,6 +98,7 @@ export class PublishingService {
       );
     }
     return this.locked(formId, async (tx, form) => {
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       if (revision !== form.revision) {
         throw new ConflictException({
           code: 'REVISION_CONFLICT',
@@ -138,6 +139,7 @@ export class PublishingService {
   async setAudience(user: User, formId: number, audience: Audience) {
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.locked(formId, async (tx) => {
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       const studentIds = await this.targets(tx, audience);
       const snapshotAt = new Date();
       await tx.save(FormAudience, {
@@ -153,19 +155,19 @@ export class PublishingService {
   }
 
   async previewAudience(user: User, formId: number, audience: Audience) {
-    await this.access.require(formId, user, 'OWNER', 'EDITOR');
+    const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {
       const after = await this.targets(tx, audience);
       const current = await tx.findOneBy(FormAudience, { formId });
       const before =
         current?.studentIds ?? (await this.targets(tx, { type: 'ALL' }));
       const [was, will] = [new Set(before), new Set(after)];
-      // 익명 비연결 폼은 대상을 좁혀 보며 누가 냈는지 알아낼 수 있어 세지 않는다
+      // 대상을 한 명씩 빼 보면 누가 냈는지 알아낼 수 있다. 미제출자 명단처럼 실명 폼만, 명단을 못 보는 편집자는 빼고 준다
       const form = await tx.findOneByOrFail(Form, { id: formId });
       const submitted =
-        form.anonymity === 'UNLINKED'
-          ? null
-          : await submittedStudentIds(tx, formId);
+        role === 'OWNER' && form.anonymity === 'NAMED'
+          ? await submittedStudentIds(tx, formId)
+          : null;
       return {
         before: before.length,
         after: after.length,
