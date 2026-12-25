@@ -139,6 +139,25 @@ describe('checkAnswers', () => {
     ]);
   });
 
+  it('정규식 질문이 200개여도 서버를 오래 멈추지 않고, 정상 답은 모두 통과한다', () => {
+    const submit = (regex: string, value: string) => {
+      const ids = Array.from({ length: 200 }, (_, i) => i + 1);
+      const form = content(
+        ids.map((id) => question(id, { validation: { regex } })),
+      );
+      return checkAnswers(
+        form,
+        ids.map((questionId) => ({ questionId, value })),
+      );
+    };
+    const start = performance.now();
+    expect(failed(() => submit('^(a+)+$', `${'a'.repeat(40)}!`))).toHaveLength(
+      200,
+    );
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(submit('^\\d+$', '12')).toHaveLength(200);
+  });
+
   it.each<[Partial<Question>, unknown, unknown]>([
     [{ validation: { regex: '^\\d+$' } }, '12', 'ab'],
     [{ validation: { regex: '^(a+)+$' } }, 'aaa', `${'a'.repeat(40)}!`],

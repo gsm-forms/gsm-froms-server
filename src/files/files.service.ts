@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -17,7 +18,6 @@ import {
   Not,
 } from 'typeorm';
 import { FormAccess } from '../forms/form-access.service.js';
-import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
@@ -159,14 +159,13 @@ export class FilesService {
     let filename = file.name;
     if (!isCover && file.uploaderId !== user.id) {
       // 제출하지 않은 파일은 폼 관리자에게도 보이지 않는다
-      const role = file.responseId
-        ? (
-            await this.dataSource
-              .getRepository(FormMember)
-              .findOneBy({ formId: file.form.id, userId: user.id })
-          )?.role
-        : undefined;
-      if (role !== 'OWNER' && role !== 'RESULT_MANAGER') throw fileNotFound();
+      if (!file.responseId) throw fileNotFound();
+      // 권한이 없으면 파일이 있는지도 알려주지 않으려고 사유와 상관없이 404
+      await this.access
+        .require(file.form.id, user, 'OWNER', 'RESULT_MANAGER')
+        .catch((error: unknown) => {
+          throw error instanceof HttpException ? fileNotFound() : error;
+        });
       // 응답을 받은 뒤 익명으로 바꾼 폼도 있어 저장한 이름이 아니라 지금 설정으로 정한다
       if (file.form.anonymity !== 'NAMED') filename = anonymousName(file.name);
     }
