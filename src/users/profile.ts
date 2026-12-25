@@ -28,6 +28,7 @@ export function toProfile(user: User, discordLinked: boolean) {
   return {
     id: user.id,
     name: user.name,
+    email: user.email,
     studentNumber: user.studentNumber,
     grade: user.grade,
     classNum: user.classNum,

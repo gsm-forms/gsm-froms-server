@@ -118,6 +118,7 @@ describe('Users (e2e)', () => {
     expect(res.body.data).toEqual({
       id: userId,
       name: '옛이름',
+      email: 'users-e2e@gsm.hs.kr',
       studentNumber: 1101,
       grade: 1,
       classNum: 1,
