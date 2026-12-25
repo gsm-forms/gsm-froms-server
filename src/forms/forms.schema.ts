@@ -27,6 +27,9 @@ export const updateFormSchema = z
   .refine((v) => Object.keys(v).length > 0, '수정할 값이 없습니다');
 export type UpdateForm = z.infer<typeof updateFormSchema>;
 
+export const listListedSchema = z.object(pageQuery);
+export type ListListed = z.infer<typeof listListedSchema>;
+
 export const listFormsSchema = z.object({
   scope: z.enum(['owned', 'shared', 'all']).default('all'),
   status: z.enum(FORM_STATUSES).optional(),

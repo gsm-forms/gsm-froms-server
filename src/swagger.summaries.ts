@@ -23,6 +23,7 @@ export const SUMMARIES: Record<string, string> = {
 
   'POST /api/v1/forms': '폼 생성',
   'GET /api/v1/forms': '내 폼 목록',
+  'GET /api/v1/forms/listed': '응답할 수 있는 공개 목록 폼',
   'GET /api/v1/forms/{formId}': '폼 상세 (ETag 반환)',
   'PATCH /api/v1/forms/{formId}': '폼 수정 (If-Match 필요)',
   'DELETE /api/v1/forms/{formId}': '폼 삭제',

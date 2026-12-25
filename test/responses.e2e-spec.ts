@@ -339,6 +339,78 @@ describe('Responses (e2e)', () => {
     expect(suspended.details).toBeUndefined();
   });
 
+  it('목록에는 내가 대상인 LISTED 폼 중 응답 받는 것만 나온다', async () => {
+    const forms = db.getRepository(Form);
+    const listed = async () => {
+      const { formId, body } = await publish();
+      await forms.update(formId, { visibility: 'LISTED' });
+      return { formId, body };
+    };
+    const open = await listed();
+    const link = await publish();
+    const paused = await listed();
+    await status(paused.formId, { action: 'PAUSE' }).expect(200);
+    const ended = await listed();
+    await forms.update(ended.formId, { closeAt: new Date(Date.now() - 1000) });
+    const others = await listed();
+    await call('put', `/forms/${others.formId}/audience`)
+      .send({ type: 'GRADE', grades: [2] })
+      .expect(200);
+    const mine = await listed();
+    await call('put', `/forms/${mine.formId}/audience`)
+      .send({ type: 'CUSTOM', studentIds: [studentIds[0]] })
+      .expect(200);
+
+    const read = async () => {
+      const res = await call('get', '/forms/listed?size=100').expect(200);
+      const ids = [open, link, paused, ended, others, mine].map(
+        (f) => f.formId,
+      );
+      return (res.body.data as { id: number }[]).filter((f) =>
+        ids.includes(f.id),
+      );
+    };
+    await forms.update(open.formId, { title: '고치는 중' });
+    expect(await read()).toEqual([
+      expect.objectContaining({ id: mine.formId, submitted: false }),
+      {
+        id: open.formId,
+        title: expect.not.stringMatching('고치는 중'),
+        kind: 'SURVEY',
+        voteMode: false,
+        closeAt: null,
+        submitted: false,
+      },
+    ]);
+    await submit(open.formId, randomUUID(), open.body).expect(201);
+    expect((await read())[1]).toMatchObject({ submitted: true });
+
+    const page = await call('get', '/forms/listed?size=1').expect(200);
+    expect(page.body.data).toHaveLength(1);
+    expect(page.body.meta.totalCount).toBeGreaterThanOrEqual(2);
+
+    // 게시 예정은 열리기 전에는 빠지고, 예약 작업이 돌기 전이라도 시각이 지나면 나온다
+    const openIds = async () => (await read()).map((f) => f.id);
+    const schedule = (openAt: Date) =>
+      forms.update(open.formId, { status: 'SCHEDULED', openAt });
+    await schedule(new Date(Date.now() + 3_600_000));
+    expect(await openIds()).not.toContain(open.formId);
+    await schedule(new Date(Date.now() - 1000));
+    expect(await openIds()).toContain(open.formId);
+
+    // 응답 자격이 없으면 빈 목록
+    const users = db.getRepository(User);
+    const me = { datagsmId: DATAGSM_ID };
+    const { objectType } = await users.findOneByOrFail(me);
+    await users.update(me, { objectType: 'TEACHER' });
+    const ineligible = await call('get', '/forms/listed').expect(200);
+    await users.update(me, { objectType });
+    expect(ineligible.body).toMatchObject({
+      data: [],
+      meta: { totalCount: 0 },
+    });
+  });
+
   it('임시 저장은 버전이 맞아야 하고, 제출하면 사라진다', async () => {
     const { formId, body } = await publish();
     const path = `/forms/${formId}/respond/draft`;

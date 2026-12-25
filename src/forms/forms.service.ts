@@ -7,8 +7,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { isCoverOf } from '../files/attach-files.js';
 import { Page } from '../http/page.js';
+import { FormAudience } from '../publishing/form-audience.entity.js';
+import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
+import { FormSubmission } from '../responses/form-submission.entity.js';
+import { rosterWhere } from '../roster/roster-match.js';
+import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
 import { requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
@@ -17,7 +22,12 @@ import { loadContent } from './form-content.js';
 import { type FormRole, FormMember } from './form-member.entity.js';
 import { Form } from './form.entity.js';
 import { toCreated, toDetail, toSummary } from './form.view.js';
-import type { CreateForm, ListForms, UpdateForm } from './forms.schema.js';
+import type {
+  CreateForm,
+  ListForms,
+  ListListed,
+  UpdateForm,
+} from './forms.schema.js';
 import { assertRevision, lockForm, requireIfMatch } from './form-edit.js';
 import { escapeLike } from '../config/db.js';
 
@@ -48,6 +58,59 @@ export class FormsService {
       });
       return toCreated(form);
     });
+  }
+
+  /** 내가 응답 대상인 LISTED 폼 중 지금 응답을 받는 것. 조건은 openForm·isTargeted와 같아야 한다 */
+  async listListed(user: User, { page, size }: ListListed) {
+    const empty = new Page([], { page, size, totalCount: 0 });
+    if (ineligibleReason(user)) return empty;
+    const student = await this.dataSource
+      .getRepository(RosterStudent)
+      .findOneBy(rosterWhere(user));
+    const qb = this.dataSource
+      .getRepository(Form)
+      .createQueryBuilder('f')
+      .innerJoin(
+        FormVersion,
+        'v',
+        'v.formId = f.id AND v.version = (SELECT MAX(x.version) FROM form_versions x WHERE x.formId = f.id)',
+      )
+      .leftJoin(FormAudience, 'a', 'a.formId = f.id')
+      .leftJoin(FormSubmission, 's', 's.formId = f.id AND s.userId = :userId', {
+        userId: user.id,
+      })
+      // 제목은 편집 중인 것이 아니라 게시한 것
+      .addSelect("v.content->>'$.title'", 'title')
+      .addSelect('s.userId', 'submitterId')
+      .where("f.visibility = 'LISTED'")
+      // effectiveStatus가 PUBLISHED인 것
+      .andWhere(
+        "(f.status = 'PUBLISHED' OR (f.status = 'SCHEDULED' AND f.openAt <= :now))",
+        { now: new Date() },
+      )
+      .andWhere('(f.closeAt IS NULL OR f.closeAt > :now)')
+      .andWhere(
+        "(a.formId IS NULL OR a.type = 'ALL' OR JSON_CONTAINS(a.studentIds, :studentId))",
+        { studentId: JSON.stringify(student?.id ?? null) },
+      );
+    const totalCount = await qb.getCount();
+    const { entities, raw } = await qb
+      .orderBy('f.openAt', 'DESC')
+      .addOrderBy('f.id', 'DESC')
+      .offset((page - 1) * size) // 조인이 폼당 한 행이라 skip/take가 필요 없다
+      .limit(size)
+      .getRawAndEntities<{ title: string; submitterId: number | null }>();
+    return new Page(
+      entities.map((form, i) => ({
+        id: form.id,
+        title: raw[i].title,
+        kind: form.kind,
+        voteMode: form.voteMode,
+        closeAt: form.closeAt,
+        submitted: raw[i].submitterId !== null,
+      })),
+      { page, size, totalCount },
+    );
   }
 
   async list(user: User, query: ListForms) {
