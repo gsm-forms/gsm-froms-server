@@ -45,12 +45,14 @@ export class CapacityService {
         select: { id: true },
         where: { formId, respondentId: user.id },
       });
-      if (
-        !mine &&
-        !(await tx.existsBy(FormMember, { formId, userId: user.id }))
-      ) {
-        const form = await tx.findOneBy(Form, { id: formId });
-        await openForm(tx, user, form);
+      if (!mine) {
+        if (await tx.existsBy(FormMember, { formId, userId: user.id })) {
+          // 졸업·탈퇴한 공동작업자는 막는다
+          await this.access.requireIn(tx, formId, user);
+        } else {
+          const form = await tx.findOneBy(Form, { id: formId });
+          await openForm(tx, user, form);
+        }
       }
       return (await loadSeats(tx, formId)).map((c) => ({
         ...toView(c.optionId, c.capacity, c.responseIds.length),

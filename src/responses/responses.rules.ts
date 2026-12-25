@@ -152,17 +152,29 @@ export function visibleQuestions(
   return questions.filter(visible);
 }
 
-// 정규식은 폼 작성자가 쓴 것이라 백트래킹이 폭주해도 서버가 멈추지 않게 시간을 제한한다
-function testRegex(regex: string, value: string): boolean {
+type RegexCheck = { questionId: number; regex: string; value: string };
+
+/**
+ * 정규식에 맞지 않는 답만 돌려준다. 폼 작성자가 쓴 것이라 백트래킹이 폭주해도 서버가 멈추지 않게 시간을 제한한다.
+ * 질문마다 vm을 부르면 한도가 질문 수만큼 늘어나 한 번에 검사하고, 시간 안에 못 끝낸 것은 불일치로 본다
+ */
+function regexMismatches(checks: RegexCheck[]): RegexCheck[] {
+  if (!checks.length) return [];
+  const matched: boolean[] = [];
   try {
-    return runInNewContext(
-      'new RegExp(regex, "u").test(value)',
-      { regex, value },
-      { timeout: 100 },
-    ) as boolean;
+    runInNewContext(
+      `for (const { regex, value } of checks) {
+        let ok = false;
+        try { ok = new RegExp(regex, 'u').test(value); } catch {}
+        matched.push(ok);
+      }`,
+      { checks, matched },
+      { timeout: 200 },
+    );
   } catch {
-    return false;
+    // 시간 초과: 끝낸 결과만 matched에 남는다
   }
+  return checks.filter((_, i) => !matched[i]);
 }
 
 const unique = (v: string[]) => new Set(v).size === v.length;
@@ -170,7 +182,6 @@ const unique = (v: string[]) => new Set(v).size === v.length;
 /** 유형·검증 규칙에 맞지 않으면 사유, 맞으면 null */
 function invalid(q: Question, value: unknown): string | null {
   const v = (q.validation ?? {}) as Record<string, number | undefined> & {
-    regex?: string;
     integer?: boolean;
   };
   const ids = new Set(q.options.map((o) => o.id));
@@ -181,10 +192,9 @@ function invalid(q: Question, value: unknown): string | null {
     case 'LONG_TEXT':
       if (typeof value !== 'string') return '글자를 입력해 주세요';
       if (value.length < (v.minLength ?? 0)) return '글자 수가 모자랍니다';
-      if (value.length > (v.maxLength ?? 5000)) return '글자 수가 넘었습니다';
-      return !v.regex || testRegex(v.regex, value)
-        ? null
-        : '형식이 올바르지 않습니다';
+      return value.length > (v.maxLength ?? 5000)
+        ? '글자 수가 넘었습니다'
+        : null;
     case 'NUMBER':
     case 'SCALE': {
       if (typeof value !== 'number') return '숫자를 입력해 주세요';
@@ -261,6 +271,7 @@ export function checkAnswers(
     if (!known.has(id)) fail(id, '이 폼에 없는 질문입니다');
   }
   const saved: Answer[] = [];
+  const checks: RegexCheck[] = [];
   for (const q of visibleQuestions(content, given)) {
     const value = given.get(q.id);
     if (isEmpty(value)) {
@@ -268,8 +279,18 @@ export function checkAnswers(
       continue;
     }
     const reason = invalid(q, value);
-    if (reason) fail(q.id, reason);
-    else saved.push({ questionId: q.id, value: value! });
+    if (reason) {
+      fail(q.id, reason);
+      continue;
+    }
+    saved.push({ questionId: q.id, value: value! });
+    const regex = q.validation?.regex;
+    if (typeof regex === 'string' && typeof value === 'string') {
+      checks.push({ questionId: q.id, regex, value });
+    }
+  }
+  for (const { questionId } of regexMismatches(checks)) {
+    fail(questionId, '형식이 올바르지 않습니다');
   }
   if (errors.length) {
     throw new BadRequestException({
