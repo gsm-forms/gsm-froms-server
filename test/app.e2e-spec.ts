@@ -78,6 +78,29 @@ describe('App (e2e)', () => {
     ]);
   });
 
+  it('문서의 로그인 필요 여부가 실제와 같다', async () => {
+    const server = app.getHttpServer();
+    const { paths } = (await request(server).get('/docs-json').expect(200))
+      .body;
+    const documented: string[] = [];
+    const actual: string[] = [];
+    for (const [path, item] of Object.entries<Record<string, any>>(paths)) {
+      for (const [method, op] of Object.entries<any>(item)) {
+        const key = `${method.toUpperCase()} ${path}`;
+        // 빈 요구 사항({})이 있으면 로그인하지 않아도 된다는 뜻이다
+        if (op.security?.every((s: object) => Object.keys(s).length)) {
+          documented.push(key);
+        }
+        // 잘못된 redirect라 로그인 시작이 DataGSM을 부르기 전에 400으로 끝난다
+        const url = `${path.replace(/\{\w+\}/g, '1')}?redirect=//`;
+        const res = await (request(server) as any)[method](url);
+        if (res.status === 401) actual.push(key);
+      }
+    }
+    expect(actual.length).toBeGreaterThan(0);
+    expect(documented).toEqual(actual);
+  });
+
   it('마이그레이션으로 만든 users·sessions 제약', async () => {
     const dataSource = app.get(DataSource);
     const users = dataSource.getRepository(User);

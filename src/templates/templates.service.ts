@@ -20,6 +20,7 @@ import { Question } from '../questions/question.entity.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { checkAnswers } from '../responses/responses.rules.js';
 import type { Submit } from '../responses/responses.schema.js';
+import { requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { Template, type TemplateContent } from './template.entity.js';
 import type {
@@ -61,15 +62,23 @@ export class TemplatesService {
     });
   }
 
-  /** 남의 템플릿은 있는지도 알려주지 않는다 */
-  createForm(user: User, templateId: number, { title }: FromTemplate) {
+  /** 남의 템플릿은 있는지도 알려주지 않는다. description을 보내면 템플릿의 설명 대신 쓴다 */
+  async createForm(
+    user: User,
+    templateId: number,
+    { title, description }: FromTemplate & { description?: string },
+  ) {
+    requireStudent(user);
     return this.dataSource.transaction(async (tx) => {
       const template = await tx.findOneBy(Template, {
         id: templateId,
         ownerId: user.id,
       });
       if (!template) throw new NotFoundException('템플릿을 찾을 수 없습니다');
-      return this.create(tx, user, title, template.content);
+      return this.create(tx, user, title, {
+        ...template.content,
+        description: description ?? template.content.description,
+      });
     });
   }
 

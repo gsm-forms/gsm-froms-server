@@ -10,6 +10,7 @@ import { FormsService } from './forms.service.js';
   imports: [TypeOrmModule.forFeature([Form, FormMember])],
   controllers: [FormsController],
   providers: [FormsService, FormAccess],
-  exports: [FormAccess], // 질문·분기 등 폼 하위 모듈이 역할을 확인할 때 쓴다
+  // FormAccess는 폼 하위 모듈이 역할을 확인할 때, FormsService는 templates의 폼 생성이 쓴다
+  exports: [FormAccess, FormsService],
 })
 export class FormsModule {}

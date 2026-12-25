@@ -101,9 +101,9 @@ describe('Forms (e2e)', () => {
     }
   });
 
-  it('아직 지원하지 않는 templateId·coverFileId는 무시하지 않고 400', async () => {
+  it('잘못된 templateId·coverFileId는 무시하지 않고 400', async () => {
     await call(owner, 'post', '/forms')
-      .send({ title: '폼', templateId: 1 })
+      .send({ title: '폼', templateId: 0 })
       .expect(400);
     const { id } = await create();
     await call(owner, 'patch', `/forms/${id}`)

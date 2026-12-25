@@ -7,13 +7,15 @@ import {
 import { CSRF_COOKIE, SESSION_COOKIE } from './auth/auth.constants.js';
 import { SUMMARIES } from './swagger.summaries.js';
 
-// 로그인 없이 호출하는 라우트 (@Public). 늘리면 여기에도 적는다.
+// 로그인 없이 호출하는 라우트 (@Public). 실제와 다르면 test/app.e2e-spec.ts가 실패한다
 const PUBLIC = new Set([
   'GET /api/v1',
   'GET /api/v1/health',
   'GET /api/v1/auth/login',
   'GET /api/v1/auth/callback',
 ]);
+// 로그인하지 않아도 되지만 하면 결과가 달라지는 라우트 (@Authenticate({ optional: true }))
+const OPTIONAL = new Set(['GET /api/v1/forms/{formId}/results/public']);
 const WRITE = new Set(['post', 'put', 'patch', 'delete']);
 
 // 모든 성공 응답은 { data, meta }, 실패 응답은 { error }. data의 모양은 API마다 다르다.
@@ -75,6 +77,7 @@ function enrich(doc: OpenAPIObject): OpenAPIObject {
       if (!PUBLIC.has(key)) {
         operation.security = [
           WRITE.has(method) ? { session: [], csrf: [] } : { session: [] },
+          ...(OPTIONAL.has(key) ? [{}] : []),
         ];
       }
       for (const [status, response] of Object.entries(
