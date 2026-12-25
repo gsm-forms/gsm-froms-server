@@ -35,6 +35,27 @@ main에 머지되면 CI 통과 후 `ghcr.io/gsm-forms/gsm-froms-server`에 이�
 - GitHub 시크릿: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`
 - 서버: Docker와 `~/gsm-forms/.env.production`. 항목은 [.env.example](.env.example)을 참고합니다. `TOKEN_ENCRYPTION_KEY`는 새로 만들고, `STORAGE_DIR`은 넣지 않으며, `DB_HOST=mysql`, `DB_PORT=3306`, `PORT=3000`을 씁니다.
 
+### 백업과 복원
+
+서버의 cron이 매일 04:00(한국 시간)에 [backup.sh](.github/scripts/backup.sh)를 실행해 DB와 업로드 파일을 `~/backups/<UTC 시각>/`에 저장하고 14일치를 남깁니다. 같은 서버에만 있으므로 VM을 잃으면 함께 사라집니다. `.env.production`은 백업에 없으니 따로 보관합니다. `TOKEN_ENCRYPTION_KEY`가 없으면 복원해도 임시 저장 답과 로그인 토큰을 읽을 수 없습니다.
+
+```bash
+# 처음 한 번만 (서버 시간대는 UTC)
+(crontab -l 2>/dev/null; echo '0 19 * * * bash $HOME/gsm-forms/backup.sh >> $HOME/backup.log 2>&1') | crontab -
+```
+
+복원하면 **지금 DB의 내용을 백업 시점으로 덮어씁니다.** 먼저 `bash backup.sh`로 지금 상태를 저장하고, 서버의 `~/gsm-forms`에서 실행합니다.
+
+```bash
+B=~/backups/<UTC 시각>
+export IMAGE_TAG=$(docker inspect gsm-forms-app-1 --format '{{.Config.Image}}' | sed 's/.*://')
+c() { docker compose --env-file .env.production -f docker-compose.prod.yml "$@"; }
+c stop app
+zcat $B/db.sql.gz | c exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE"'
+zcat $B/uploads.tar.gz | c run --rm --no-deps -T app tar -C /app/uploads -xf -
+c up -d --wait app
+```
+
 ## 구조
 
 모놀리식 — Nest 앱 하나·배포 하나·DB 하나. 기능마다 `src/<feature>/` 모듈로 나눕니다. 자세한 규칙은 [AGENTS.md](AGENTS.md#아키텍처-모놀리식).

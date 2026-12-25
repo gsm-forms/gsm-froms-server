@@ -97,7 +97,7 @@ jobs:
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          scp docker-compose.prod.yml .github/scripts/deploy.sh "$SERVER:gsm-forms/"
+          scp docker-compose.prod.yml .github/scripts/deploy.sh .github/scripts/backup.sh "$SERVER:gsm-forms/"
           echo "$TOKEN" | ssh "$SERVER" "docker login ghcr.io -u $GITHUB_ACTOR --password-stdin"
           ssh "$SERVER" "trap 'docker logout ghcr.io' EXIT; cd gsm-forms && IMAGE_TAG=$GITHUB_SHA bash deploy.sh"
 
