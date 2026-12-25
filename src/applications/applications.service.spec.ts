@@ -9,6 +9,11 @@ import { ApplicationsService } from './applications.service.js';
 
 const user = { id: 1 } as User;
 
+vi.mock('../publishing/published-titles.js', () => ({
+  publishedTitles: (_: unknown, ids: number[]) =>
+    Promise.resolve(new Map(ids.map((id) => [id, '신청 폼']))),
+}));
+
 function setup(
   status?: string,
   found = status !== 'CANCELED',
@@ -20,7 +25,6 @@ function setup(
     findOne: vi
       .fn()
       .mockResolvedValue(found ? { id: 'r', respondentId: 2 } : null),
-    findOneByOrFail: vi.fn().mockResolvedValue({ title: '신청 폼' }),
     findOneBy: vi.fn().mockResolvedValue(status ? { status, reason } : null),
     existsBy: vi.fn().mockResolvedValue(status === 'CANCELED'),
     save,

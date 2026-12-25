@@ -3,7 +3,11 @@ import { StorageDisk } from '@nestjs/storage';
 import { DataSource, type EntityManager } from 'typeorm';
 import { storageKey } from '../files/file-url.js';
 import { requireIfMatch, revisionConflict } from '../forms/form-edit.js';
-import { checkLogic, referencedByLogic } from '../logic/logic.rules.js';
+import {
+  assertOptionsKept,
+  checkLogic,
+  referencedByLogic,
+} from '../logic/logic.rules.js';
 import type { SaveLogic } from '../logic/logic.schema.js';
 import type { FormSection } from '../questions/form-section.entity.js';
 import type { Question } from '../questions/question.entity.js';
@@ -263,7 +267,9 @@ export class TemplateEditorService {
   ) {
     return this.edit(user, templateId, ifMatch, (draft) => {
       const q = findQuestion(draft, questionId);
+      const before = q.options;
       applyQuestionPatch(q, dto);
+      assertOptionsKept(draft.logic, before, q);
       return () => toQuestion(q);
     });
   }

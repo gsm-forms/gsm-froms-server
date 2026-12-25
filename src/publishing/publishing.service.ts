@@ -32,6 +32,7 @@ import {
   checkPeriod,
   effectiveStatus,
   invalidPeriod,
+  isEarlier,
   transition,
   voteQuestion,
 } from './publishing.rules.js';
@@ -113,6 +114,17 @@ export class PublishingService {
       ) {
         throw new ForbiddenException(
           '결과 공개 설정은 소유자만 바꿀 수 있습니다',
+        );
+      }
+      // 시각을 당기면 소유자만 할 수 있는 게시·마감과 같아진다. 편집자는 미루기만 한다
+      if (
+        role !== 'OWNER' &&
+        form.status !== 'DRAFT' &&
+        (isEarlier(dto.openAt, form.openAt) ||
+          isEarlier(dto.closeAt, form.closeAt))
+      ) {
+        throw new ForbiddenException(
+          '게시한 폼의 시작·마감 시각은 소유자만 앞당길 수 있습니다',
         );
       }
       if (dto.resultVisibility === 'PRIVATE') {

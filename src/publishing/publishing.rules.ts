@@ -37,6 +37,12 @@ const TRANSITIONS: Record<
 export const invalidPeriod = (message: string) =>
   new BadRequestException({ code: 'INVALID_PERIOD', message });
 
+/** 시각을 앞당기는 변경인지. 없던 시각을 새로 정하는 것도 앞당기는 것이다 */
+export const isEarlier = (
+  after: Date | null | undefined,
+  before: Date | null,
+) => !!after && (!before || after < before);
+
 type Period = Pick<Form, 'openAt' | 'closeAt' | 'editUntil'>;
 
 /** 저장된 상태에 지난 시간을 반영한 상태. 예약 작업이 아직 안 돌았어도 같은 판단을 한다 */
