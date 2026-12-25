@@ -32,9 +32,10 @@ export const toSettings = (f: SettingsColumns) => ({
   resultPublishAt: f.resultPublishAt,
 });
 
-export const toCreated = ({ id, title, status, revision }: Form) => ({
+export const toCreated = ({ id, title, kind, status, revision }: Form) => ({
   id,
   title,
+  kind,
   status,
   revision,
 });
@@ -51,6 +52,7 @@ export const toDetail = (
 ) => ({
   id: form.id,
   title: form.title,
+  kind: form.kind,
   description: form.description,
   cover: toCover(form),
   sections: sections.map(toSection),
@@ -68,6 +70,7 @@ export const toSummary = (
 ) => ({
   id: form.id,
   title: form.title,
+  kind: form.kind,
   status: form.status,
   role,
   responseCount,

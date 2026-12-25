@@ -17,6 +17,7 @@ export const FORM_STATUSES = [
 ] as const;
 export type FormStatus = (typeof FORM_STATUSES)[number];
 
+export const FORM_KINDS = ['SURVEY', 'APPLICATION'] as const;
 export const VISIBILITIES = ['LINK', 'LISTED'] as const;
 // 뒤로 갈수록 더 익명이다
 export const ANONYMITIES = ['NAMED', 'CREATOR_ANONYMOUS', 'UNLINKED'] as const;
@@ -41,6 +42,10 @@ export class Form {
   // POST /forms/{formId}/cover로 올린 파일 (files)
   @Column({ type: 'char', length: 36, nullable: true })
   coverFileId: string | null;
+
+  // 설문인지 신청인지. 만들 때 정하고 바꾸지 않는다
+  @Column({ type: 'varchar', length: 20, default: 'SURVEY' })
+  kind: (typeof FORM_KINDS)[number];
 
   @Column({ type: 'varchar', length: 20, default: 'DRAFT' })
   status: FormStatus;
