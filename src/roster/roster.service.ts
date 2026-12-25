@@ -11,13 +11,14 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  type OnApplicationBootstrap,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Lock, Locks } from '@nestjs/locks';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { requireOperator, requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
@@ -31,6 +32,7 @@ import { escapeLike } from '../config/db.js';
 const PAGE_SIZE = 100;
 const SAVE_CHUNK = 500;
 const LOCK_KEY = 'roster-sync';
+const SYNC_EVERY = 24 * 60 * 60 * 1000;
 
 const upstreamError = (error: unknown) => {
   if (error instanceof RateLimitError) {
@@ -51,7 +53,7 @@ const upstreamError = (error: unknown) => {
 };
 
 @Injectable()
-export class RosterService {
+export class RosterService implements OnApplicationBootstrap {
   private readonly logger = new Logger(RosterService.name);
   private readonly searchLimit = new RateLimiter(30, 60_000);
   private client?: DataGsmClient;
@@ -99,9 +101,35 @@ export class RosterService {
     }
   }
 
-  /** 첫 페이지를 받아 보고 나머지는 뒤에서 이어서 받는다. 한도·연결 오류는 여기서 바로 돌려준다 */
-  async startSync(user: User): Promise<{ syncId: number }> {
+  // DataGSM 응답을 기다리느라 서버 시작이 늦어지지 않게 await하지 않는다
+  onApplicationBootstrap() {
+    void this.autoSync();
+  }
+
+  /** 하루 안에 성공한 동기화가 없으면 동기화한다. 실패하면 다음 시간에 다시 시도한다 */
+  @Interval(60 * 60 * 1000)
+  async autoSync() {
+    if (!this.config.get('DATAGSM_OPENAPI_KEY', { infer: true })) return;
+    try {
+      const fresh = await this.syncs.existsBy({
+        state: 'SUCCEEDED',
+        startedAt: MoreThan(new Date(Date.now() - SYNC_EVERY)),
+      });
+      if (!fresh) await this.sync();
+    } catch (error) {
+      // 이미 동기화 중이면 그 실행에 맡긴다
+      if (error instanceof ConflictException) return;
+      this.logger.error(`명단 자동 동기화 실패: ${String(error)}`);
+    }
+  }
+
+  async startSync(user: User) {
     requireOperator(user, this.config.get('OPERATOR_EMAILS', { infer: true }));
+    return this.sync();
+  }
+
+  /** 첫 페이지를 받아 보고 나머지는 뒤에서 이어서 받는다. 한도·연결 오류는 여기서 바로 돌려준다 */
+  private async sync(): Promise<{ syncId: number }> {
     const client = this.openApi();
     const lock = await this.locks.acquire(LOCK_KEY);
     if (!lock) {
