@@ -8,7 +8,6 @@ import {
   HttpCode,
   Param,
   Patch,
-  Post,
   Query,
   Res,
 } from '@nestjs/common';
@@ -16,8 +15,6 @@ import type { Response } from 'express';
 import type { User } from '../users/user.entity.js';
 import { etag, parseIfMatch } from './etag.js';
 import {
-  createFormSchema,
-  type CreateForm,
   formIdSchema,
   listFormsSchema,
   type ListForms,
@@ -29,14 +26,6 @@ import { FormsService } from './forms.service.js';
 @Controller('forms')
 export class FormsController {
   constructor(private readonly forms: FormsService) {}
-
-  @Post()
-  async create(
-    @CurrentUser() user: User,
-    @Body({ schema: createFormSchema }) body: CreateForm,
-  ) {
-    return this.forms.create(user, body);
-  }
 
   @Get()
   list(
