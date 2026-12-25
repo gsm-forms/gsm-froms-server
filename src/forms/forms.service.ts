@@ -105,13 +105,14 @@ export class FormsService {
           message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
         });
       }
-      assertRevision(form, revision!);
+      await assertRevision(tx, form, revision!);
       // 쓰지 않는 표지 정리(FilesService)와 같은 폼 잠금 안이라 확인한 표지가 그 사이 지워지지 않는다
       if (dto.coverFileId && !(await isCoverOf(tx, formId, dto.coverFileId))) {
         throw new BadRequestException('이 폼에 올린 표지가 아닙니다');
       }
       await tx.update(Form, formId, {
         ...dto,
+        updatedById: user.id,
         revision: () => 'revision + 1',
       });
     });

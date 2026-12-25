@@ -82,6 +82,7 @@ export class PublishingService {
       }
       await tx.update(Form, formId, {
         ...next,
+        updatedById: user.id,
         revision: () => 'revision + 1',
       });
       return { status: next.status, version };
@@ -99,7 +100,7 @@ export class PublishingService {
     requireIfMatch(revision);
     return this.locked(formId, async (tx, form) => {
       await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
-      assertRevision(form, revision!);
+      await assertRevision(tx, form, revision!);
       // 설정 전체를 그대로 다시 보내는 편집자는 막지 않는다
       if (
         role !== 'OWNER' &&
@@ -155,6 +156,7 @@ export class PublishingService {
       await tx.update(Form, formId, {
         ...dto,
         ...(closed && { status: 'CLOSED' as const }),
+        updatedById: user.id,
         revision: () => 'revision + 1',
       });
       return { settings: toSettings(next), revision: revision + 1 };
@@ -277,7 +279,7 @@ export class PublishingService {
   @Interval(30_000)
   async applySchedule(now = new Date()) {
     const forms = this.dataSource.getRepository(Form);
-    const bump = { revision: () => 'revision + 1' };
+    const bump = { revision: () => 'revision + 1', updatedById: null };
     await forms.update(
       {
         status: In(['SCHEDULED', 'PUBLISHED', 'PAUSED']),

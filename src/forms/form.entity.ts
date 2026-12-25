@@ -54,6 +54,10 @@ export class Form {
   @Column({ type: 'int', unsigned: true, default: 1 })
   revision: number;
 
+  // 마지막으로 revision을 올린 편집자. 예약 작업·신고 정지처럼 편집자가 아니면 null
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  updatedById: number | null;
+
   @Column({ type: 'varchar', length: 10, default: 'LINK' })
   visibility: (typeof VISIBILITIES)[number];
 

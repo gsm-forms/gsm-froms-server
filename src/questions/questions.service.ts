@@ -291,9 +291,12 @@ export class QuestionsService {
           message: '게시된 폼은 일시정지한 뒤에 구조를 고칠 수 있습니다',
         });
       }
-      if (ifMatch !== undefined) assertRevision(form, ifMatch);
+      if (ifMatch !== undefined) await assertRevision(tx, form, ifMatch);
       const result = await fn(tx);
-      await tx.update(Form, formId, { revision: () => 'revision + 1' });
+      await tx.update(Form, formId, {
+        updatedById: user.id,
+        revision: () => 'revision + 1',
+      });
       return { result, revision: form.revision + 1 };
     });
   }
