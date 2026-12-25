@@ -10,6 +10,7 @@ import { effectiveStatus, isClosed } from '../publishing/publishing.rules.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { targetStudents } from '../publishing/target-students.js';
 import { rosterState } from '../roster/roster-state.js';
+import { RECENTLY_SENT, recentlySentStudentIds } from './last-dm-status.js';
 import { ReminderCampaign } from './reminder-campaign.entity.js';
 import { ReminderRecipient } from './reminder-recipient.entity.js';
 import { ReminderSchedule } from './reminder-schedule.entity.js';
@@ -125,7 +126,7 @@ export class ReminderSender {
     const { affected } = await db.update(
       ReminderRecipient,
       { ...row, status: 'PENDING' },
-      { status: 'SENDING' },
+      { status: 'SENDING', sentAt: new Date() },
     );
     if (!affected) return true;
     const result = await this.discord.sendDm(next.discordId, next.message);
@@ -137,8 +138,13 @@ export class ReminderSender {
         ReminderRecipient,
         row,
         attempts < MAX_ATTEMPTS
-          ? { status: 'PENDING', attempts }
-          : { status: 'FAILED', reason: 'RATE_LIMITED', attempts },
+          ? { status: 'PENDING', attempts, sentAt: null }
+          : {
+              status: 'FAILED',
+              reason: 'RATE_LIMITED',
+              attempts,
+              sentAt: null,
+            },
       );
       return true;
     }
@@ -147,7 +153,12 @@ export class ReminderSender {
       row,
       result === 'SENT'
         ? { status: 'SENT' }
-        : { status: 'FAILED', reason: result },
+        : {
+            status: 'FAILED',
+            reason: result,
+            // 차단은 확실히 안 간 것이다. SEND_FAILED는 갔을 수도 있어 시각을 남긴다
+            ...(result === 'DM_BLOCKED' && { sentAt: null }),
+          },
     );
     await setTimeout(GAP_MS);
     return true;
@@ -174,6 +185,9 @@ export class ReminderSender {
       const link = (await linkedStudents(tx)).get(studentId);
       if (!link) return { skip: 'UNLINKED' };
       if (!link.dmEnabled) return { skip: 'OPTED_OUT' };
+      if ((await recentlySentStudentIds(tx, formId)).has(studentId)) {
+        return { skip: RECENTLY_SENT };
+      }
       const message = await this.reminders.message(tx, form);
       return { discordId: link.discordId, message };
     });

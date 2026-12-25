@@ -471,6 +471,43 @@ describe('Reminders (e2e)', () => {
     expect(order).toEqual([a, b, a, b]);
   }, 30_000);
 
+  it('같은 폼은 한 시간 안에 같은 학생에게 다시 보내지 않는다', async () => {
+    const formId = await publish();
+    // 둘 다 보내기 전에 쌓인 캠페인은 발송 직전에 걸러진다
+    const first = await queue(formId);
+    const overlapped = await queue(formId);
+    const before = sent.length;
+    await run();
+    expect(await first(2)).toMatchObject({ status: 'SENT' });
+    expect(await overlapped(2)).toMatchObject({
+      status: 'SKIPPED',
+      reason: 'RECENTLY_SENT',
+    });
+    expect(sent).toHaveLength(before + 1);
+
+    const later = await send(formId, randomUUID()).expect(202);
+    expect(later.body.data.willSend).toBe(1); // DM을 막은 3번만 남는다
+    await run();
+    expect(sent).toHaveLength(before + 1);
+    // 건너뛴 기록이 직전 발송 결과를 가리지 않는다
+    const missing = await call(
+      'get',
+      `/forms/${formId}/non-submitters?dmStatus=SENT`,
+    ).expect(200);
+    expect(missing.body.data).toMatchObject([{ studentId: studentIds[1] }]);
+
+    await db
+      .getRepository(ReminderRecipient)
+      .update(
+        { studentId: studentIds[1], status: 'SENT' },
+        { sentAt: new Date(Date.now() - 3_601_000) },
+      );
+    const again = await queue(formId);
+    await run();
+    expect(await again(2)).toMatchObject({ status: 'SENT' });
+    expect(sent).toHaveLength(before + 2);
+  }, 30_000);
+
   it('권한·마감·명단 상태에 따라 막는다', async () => {
     const formId = await publish();
     const me = { formId, userId: await userId(1) };

@@ -54,4 +54,8 @@ export class ReminderRecipient {
   // Discord 호출 한도(429)에 걸린 횟수
   @Column({ type: 'tinyint', unsigned: true, default: 0 })
   attempts: number;
+
+  // DM이 갔거나 갔을 수 있는 시각. 재발송 간격 판단에 쓴다
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  sentAt: Date | null;
 }

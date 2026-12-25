@@ -23,6 +23,7 @@ import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { targetStudents } from '../publishing/target-students.js';
 import { rosterState, rosterUnverified } from '../roster/roster-state.js';
 import type { User } from '../users/user.entity.js';
+import { RECENTLY_SENT, recentlySentStudentIds } from './last-dm-status.js';
 import {
   type CampaignType,
   ReminderCampaign,
@@ -283,6 +284,7 @@ export class RemindersService {
     const targets = await targetStudents(tx, formId);
     const submitted = new Set(await submittedStudentIds(tx, formId));
     const linked = await linkedStudents(tx);
+    const recent = await recentlySentStudentIds(tx, formId);
     return {
       targetCount: targets.length,
       recipients: targets
@@ -290,13 +292,12 @@ export class RemindersService {
         .map(({ id }) => {
           const link = linked.get(id);
           if (!link) return { studentId: id, status: 'NOT_LINKED' as const };
-          return link.dmEnabled
-            ? { studentId: id, status: 'PENDING' as const }
-            : {
-                studentId: id,
-                status: 'SKIPPED' as const,
-                reason: 'OPTED_OUT',
-              };
+          const reason = !link.dmEnabled
+            ? 'OPTED_OUT'
+            : recent.has(id) && RECENTLY_SENT;
+          return reason
+            ? { studentId: id, status: 'SKIPPED' as const, reason }
+            : { studentId: id, status: 'PENDING' as const };
         }),
     };
   }
