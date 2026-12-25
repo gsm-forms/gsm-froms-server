@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Lock, Locks } from '@nestjs/locks';
+import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
@@ -66,13 +67,7 @@ export class RosterService {
   /** 학생 명단 */
   async status(user: User) {
     requireStudent(user);
-    const latest = await this.syncs.findOne({
-      where: {},
-      order: { id: 'DESC' },
-    });
-    if (latest?.state === 'SYNCING') {
-      await this.failOrphaned(undefined, latest.id);
-    }
+    await this.failInterrupted();
     const rows = await this.students
       .createQueryBuilder('r')
       .select('r.grade', 'grade')
@@ -89,6 +84,18 @@ export class RosterService {
       totalCount: rows.reduce((sum, r) => sum + Number(r.count), 0),
       countsByGrade,
     };
+  }
+
+  /** 조회가 없어도 중단된 동기화가 남지 않게 주기적으로도 확인한다 */
+  @Interval(30_000)
+  async failInterrupted() {
+    const latest = await this.syncs.findOne({
+      where: {},
+      order: { id: 'DESC' },
+    });
+    if (latest?.state === 'SYNCING') {
+      await this.failOrphaned(undefined, latest.id);
+    }
   }
 
   /** 첫 페이지를 받아 보고 나머지는 뒤에서 이어서 받는다. 한도·연결 오류는 여기서 바로 돌려준다 */
@@ -155,6 +162,8 @@ export class RosterService {
       for (let page = 1; page < first.totalPages; page++) {
         all.push(...(await this.fetchPage(client, page)).students);
       }
+      // 0명을 그대로 저장하면 모든 학생이 비활성화된다
+      if (!all.length) throw new Error('DataGSM이 학생 0명을 돌려줬습니다');
       await this.save(all, sync);
     } catch (error) {
       this.logger.error(`명단 동기화 실패: ${String(error)}`);
