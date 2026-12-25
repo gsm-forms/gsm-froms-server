@@ -257,7 +257,7 @@ describe('Applications (e2e)', () => {
     });
   });
 
-  it('정원 대기자는 WAITLISTED로 조회된다', async () => {
+  it('정원 대기자는 WAITLISTED로 조회되고 자리가 나야 승인된다', async () => {
     const { formId, responseId } = await apply(undefined, false, true);
     // 학생이 한 명뿐이라 정원을 0으로 내려 대기자로 만든다 (API는 1부터 받는다)
     await db.query(
@@ -268,6 +268,19 @@ describe('Applications (e2e)', () => {
     expect(res.body.data).toMatchObject([{ responseId, status: 'WAITLISTED' }]);
     const pending = await list(formId, '?status=PENDING_REVIEW').expect(200);
     expect(pending.body.data).toEqual([]);
+    // 승인 알림이 가도 자리는 대기로 남으므로 막는다
+    const full = await review(formId, responseId, {
+      decision: 'APPROVE',
+    }).expect(409);
+    expect(full.body.error.code).toBe('NO_CAPACITY');
+    const reject = { decision: 'REJECT', reason: '정원 초과' };
+    await review(formId, responseId, reject).expect(200);
+    await review(formId, responseId, { decision: 'APPROVE' }).expect(409);
+    await db.query(
+      'UPDATE option_capacities SET capacity = 1 WHERE formId = ?',
+      [formId],
+    );
+    await review(formId, responseId, { decision: 'APPROVE' }).expect(200);
   });
 
   it('익명 폼은 신청자를 내지 않고, 다른 폼의 응답과 권한 없는 역할은 막는다', async () => {

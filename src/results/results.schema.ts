@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { classNumSchema, gradeSchema } from '../roster/roster.schema.js';
 import { RESULT_VISIBILITIES } from '../forms/form.entity.js';
 import { pageQuery } from '../http/page.js';
 import { RECIPIENT_STATUSES } from '../reminders/reminder-recipient.entity.js';
@@ -23,8 +24,8 @@ export const listResponsesSchema = z.object({
     .pipe(z.array(z.number().int().min(1)).max(200))
     .optional(),
   // 반으로 좁히면 누가 냈는지 드러나므로 실명 폼에서만 쓸 수 있다
-  grade: z.coerce.number().int().min(1).max(3).optional(),
-  classNum: z.coerce.number().int().min(1).max(20).optional(),
+  grade: gradeSchema.optional(),
+  classNum: classNumSchema.optional(),
   // 생략하면 취소를 뺀 전부
   status: z.enum(['SUBMITTED', 'EDITED', 'CANCELED']).optional(),
   ...pageQuery,
@@ -32,8 +33,8 @@ export const listResponsesSchema = z.object({
 export type ListResponses = z.infer<typeof listResponsesSchema>;
 
 export const nonSubmittersSchema = z.object({
-  grade: z.coerce.number().int().min(1).max(3).optional(),
-  classNum: z.coerce.number().int().min(1).max(20).optional(),
+  grade: gradeSchema.optional(),
+  classNum: classNumSchema.optional(),
   dmStatus: z.enum(RECIPIENT_STATUSES).optional(),
   ...pageQuery,
 });

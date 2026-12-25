@@ -4,6 +4,12 @@ import { User } from '../users/user.entity.js';
 import { formNotFound } from './form-access.service.js';
 import { Form } from './form.entity.js';
 
+export async function findForm(tx: EntityManager, formId: number) {
+  const form = await tx.findOneBy(Form, { id: formId });
+  if (!form) throw formNotFound();
+  return form;
+}
+
 /** 폼 행을 잠근다. 편집·게시·파일·정원·슬롯이 같은 잠금으로 차례를 지킨다 */
 export async function lockForm(tx: EntityManager, formId: number) {
   const form = await tx.findOne(Form, {
