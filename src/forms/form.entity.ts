@@ -68,6 +68,10 @@ export class Form {
   @Column({ type: 'datetime', precision: 3, nullable: true })
   closeAt: Date | null;
 
+  // 실제로 마감한 시각. closeAt(예정)은 손으로 마감하면 다를 수 있다. 읽을 때는 closedTime()
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  closedAt: Date | null;
+
   @Column({ type: 'boolean', default: false })
   allowEdit: boolean;
 

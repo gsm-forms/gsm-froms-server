@@ -13,6 +13,8 @@ import { FormResponse } from './../src/responses/form-response.entity.js';
 import { ResponsesService } from './../src/responses/responses.service.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
+import { PublishingService } from './../src/publishing/publishing.service.js';
+import { FormReport } from './../src/reports/form-report.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
@@ -223,7 +225,17 @@ describe('Responses (e2e)', () => {
     await member.update({ formId }, { role: 'OWNER' });
 
     await status(formId, { action: 'CLOSE' }).expect(200);
-    await call('get', `/forms/${formId}/respond`).expect(410);
+    const closed = await call('get', `/forms/${formId}/respond`).expect(410);
+    expect(closed.body.error.details).toEqual({
+      title: expect.any(String),
+      closeAt: expect.any(String),
+    });
+    // 손으로 마감한 시각이다. 예정 시각을 나중에 바꿔도 그대로다
+    await db
+      .getRepository(Form)
+      .update(formId, { closeAt: new Date(Date.now() - 1) });
+    const later = await call('get', `/forms/${formId}/respond`).expect(410);
+    expect(later.body.error.details).toEqual(closed.body.error.details);
     await submit(formId, key, body).expect(201);
     await submit(formId, randomUUID(), body).expect(410);
     const removed = await call('delete', `/forms/${formId}`).expect(409);
@@ -282,8 +294,49 @@ describe('Responses (e2e)', () => {
       .expect(200);
     const res = await submit(formId, randomUUID(), body).expect(403);
     expect(res.body.error.code).toBe('NOT_ELIGIBLE');
+    expect(res.body.error.details).toEqual({ title: expect.any(String) });
     await status(formId, { action: 'PAUSE' }).expect(200);
-    await call('get', `/forms/${formId}/respond`).expect(423);
+    const paused = await call('get', `/forms/${formId}/respond`).expect(423);
+    expect(paused.body.error).toMatchObject({
+      code: 'FORM_PAUSED',
+      details: { title: expect.any(String) },
+    });
+  });
+
+  it('게시 예정·예정 마감·신고 정지는 안내가 다르다', async () => {
+    const { formId } = await publish();
+    const forms = db.getRepository(Form);
+    const read = async (code: number) =>
+      (await call('get', `/forms/${formId}/respond`).expect(code)).body.error;
+
+    const openAt = new Date(Date.now() + 3_600_000);
+    await forms.update(formId, { status: 'SCHEDULED', openAt });
+    expect(await read(423)).toMatchObject({
+      code: 'FORM_NOT_OPEN',
+      details: {
+        title: expect.any(String),
+        openAt: openAt.toISOString(),
+        closeAt: null,
+      },
+    });
+
+    const closeAt = new Date(Date.now() - 1000);
+    await forms.update(formId, { status: 'PUBLISHED', openAt: null, closeAt });
+    expect((await read(410)).details.closeAt).toBe(closeAt.toISOString());
+    await app.get(PublishingService).applySchedule();
+    expect((await read(410)).details.closeAt).toBe(closeAt.toISOString());
+
+    await forms.update(formId, {
+      status: 'PAUSED',
+      closeAt: null,
+      closedAt: null,
+    });
+    await db
+      .getRepository(FormReport)
+      .save({ formId, reason: 'PRIVACY', status: 'SUSPENDED' });
+    const suspended = await read(423);
+    expect(suspended.code).toBe('FORM_SUSPENDED');
+    expect(suspended.details).toBeUndefined();
   });
 
   it('임시 저장은 버전이 맞아야 하고, 제출하면 사라진다', async () => {
