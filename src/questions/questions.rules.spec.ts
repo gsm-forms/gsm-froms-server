@@ -1,4 +1,4 @@
-import { place } from './questions.service.js';
+import { place } from './questions.rules.js';
 import { checkQuestion, withIds } from './questions.rules.js';
 import type { Choice, QuestionType } from './question.entity.js';
 

@@ -19,6 +19,7 @@ export function checkLogic(
   rules: SaveLogic['rules'],
   questions: { id: number; sectionId: number }[],
   sectionIds: number[],
+  owner = '폼',
 ): void {
   const sectionOf = new Map(questions.map((q) => [q.id, q.sectionId]));
   const order = new Map(sectionIds.map((id, i) => [id, i]));
@@ -30,7 +31,7 @@ export function checkLogic(
     const from = sectionOf.get(r.sourceQuestionId);
     const missing = bad(
       'LOGIC_TARGET_NOT_FOUND',
-      '이 폼에 없는 질문·섹션입니다',
+      `이 ${owner}에 없는 질문·섹션입니다`,
     );
     if (from === undefined) throw missing;
     if (r.action === 'SHOW') {
@@ -72,6 +73,13 @@ export function checkLogic(
 const cycle = () =>
   bad('LOGIC_CYCLE', '분기 조건이 순환하고 있어 저장할 수 없어요.');
 
+export const referencedByLogic = () =>
+  new ConflictException({
+    code: 'REFERENCED_BY_LOGIC',
+    message:
+      '분기 규칙에서 쓰고 있어 삭제할 수 없어요. 규칙을 먼저 고쳐 주세요',
+  });
+
 /** 분기가 가리키는 질문·섹션을 지우려 하면 409. 질문·섹션 삭제가 호출한다 */
 export async function assertNotReferenced(
   tx: EntityManager,
@@ -90,11 +98,7 @@ export async function assertNotReferenced(
     where.push({ formId, action: 'GO_TO_SECTION', targetId: sectionId });
   }
   if (where.length && (await tx.existsBy(LogicRule, where))) {
-    throw new ConflictException({
-      code: 'REFERENCED_BY_LOGIC',
-      message:
-        '분기 규칙에서 쓰고 있어 삭제할 수 없어요. 규칙을 먼저 고쳐 주세요',
-    });
+    throw referencedByLogic();
   }
 }
 

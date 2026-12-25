@@ -4,7 +4,7 @@ import { FORM_KINDS, FORM_STATUSES } from './form.entity.js';
 import { idParam, uint } from '../http/id.js';
 
 const title = z.string().trim().min(1).max(120);
-const description = z.string().max(5000);
+export const description = z.string().max(5000);
 
 export const formIdSchema = idParam;
 

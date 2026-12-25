@@ -1,7 +1,12 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Choice, QuestionType } from './question.entity.js';
+import type { ReorderQuestions, UpdateQuestion } from './questions.schema.js';
 
 const text = z.strictObject({
   minLength: z.number().int().min(0).max(5000).optional(),
@@ -122,5 +127,88 @@ export function checkQuestion(q: {
   const hi = v.maxLength ?? v.max ?? v.maxSelect;
   if (typeof lo === 'number' && typeof hi === 'number' && lo > hi) {
     throw bad('VALIDATION_FAILED', '최솟값이 최댓값보다 큽니다');
+  }
+}
+
+// 아래는 폼 편집(QuestionsService)과 템플릿 편집(TemplateEditorService)이 함께 쓴다
+export const MAX_SECTIONS = 50;
+export const MAX_QUESTIONS = 200;
+
+export const sectionNotFound = () =>
+  new NotFoundException('섹션을 찾을 수 없습니다');
+export const questionNotFound = () =>
+  new NotFoundException('질문을 찾을 수 없습니다');
+export const limitExceeded = (what: string, max: number, owner = '폼') =>
+  bad('LIMIT_EXCEEDED', `${what}은 ${owner}당 ${max}개까지 만들 수 있습니다`);
+
+/** 지운 뒤 생긴 빈 번호를 메운다 */
+export const compact = <T extends { position: number }>(list: T[]): T[] =>
+  list.map((s, i) => ((s.position = i), s));
+
+/** `item`을 `index`번째에 끼워 넣고 0부터 다시 번호를 매긴다 (기본은 맨 뒤) */
+export function place<T extends { position: number }>(
+  siblings: T[],
+  item: T,
+  index = siblings.length,
+): T[] {
+  const list = siblings.filter((s) => s !== item);
+  list.splice(Math.min(index, list.length), 0, item);
+  return compact(list);
+}
+
+/** 보낸 값만 질문에 덮어쓰고 검증한다 */
+export function applyQuestionPatch(
+  q: Parameters<typeof checkQuestion>[0] & {
+    title: string;
+    required: boolean;
+    description: string | null;
+  },
+  dto: UpdateQuestion,
+): void {
+  if (dto.type !== undefined && dto.type !== q.type) {
+    q.type = dto.type;
+    resetForType(q);
+  }
+  q.title = dto.title ?? q.title;
+  q.required = dto.required ?? q.required;
+  if (dto.description !== undefined) q.description = dto.description;
+  if (dto.options !== undefined) q.options = withIds(dto.options, q.options);
+  if (dto.rows !== undefined) q.rows = withIds(dto.rows, q.rows);
+  if (dto.validation !== undefined) q.validation = dto.validation;
+  checkQuestion(q);
+}
+
+/** 복제할 때 선택지·행에 새 id를 붙인다 */
+export const copyChoices = (choices: Choice[] | null) =>
+  withIds(choices?.map(({ label }) => ({ label })));
+
+/** 질문의 섹션·순서를 `items`대로 바꾼다. 목록이 지금 질문과 다르면 화면이 오래된 것이라 409 */
+export function applyOrder(
+  questions: { id: number; sectionId: number; position: number }[],
+  sectionIds: Set<number>,
+  items: ReorderQuestions['items'],
+  owner = '폼',
+): void {
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  if (
+    items.length !== questions.length ||
+    new Set(items.map((i) => i.questionId)).size !== items.length ||
+    !items.every((i) => byId.has(i.questionId))
+  ) {
+    throw new ConflictException({
+      code: 'REVISION_CONFLICT',
+      message: '질문 목록이 바뀌었습니다. 새로 불러온 뒤 다시 시도하세요',
+    });
+  }
+  if (!items.every((i) => sectionIds.has(i.sectionId))) {
+    throw new NotFoundException(`이 ${owner}에 없는 섹션입니다`);
+  }
+  const next = new Map<number, number>();
+  // 같은 order는 보낸 순서를 유지한다 (toSorted는 안정 정렬)
+  for (const item of items.toSorted((a, b) => a.order - b.order)) {
+    const q = byId.get(item.questionId)!;
+    q.sectionId = item.sectionId;
+    q.position = next.get(item.sectionId) ?? 0;
+    next.set(item.sectionId, q.position + 1);
   }
 }

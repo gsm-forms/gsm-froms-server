@@ -100,6 +100,23 @@ export const SUMMARIES: Record<string, string> = {
   'PATCH /api/v1/admin/reports/{reportId}': '신고 처리 (관리자)',
 
   'GET /api/v1/templates': '템플릿 목록',
+  'GET /api/v1/templates/{templateId}': '템플릿 상세',
+  'PATCH /api/v1/templates/{templateId}': '템플릿 이름·설명 수정',
+  'DELETE /api/v1/templates/{templateId}': '템플릿 삭제',
+  'POST /api/v1/templates/{templateId}/sections': '템플릿 섹션 추가',
+  'PATCH /api/v1/templates/{templateId}/sections/{sectionId}':
+    '템플릿 섹션 수정',
+  'DELETE /api/v1/templates/{templateId}/sections/{sectionId}':
+    '템플릿 섹션 삭제',
+  'POST /api/v1/templates/{templateId}/questions': '템플릿 질문 추가',
+  'PUT /api/v1/templates/{templateId}/questions/order': '템플릿 질문 순서 변경',
+  'PATCH /api/v1/templates/{templateId}/questions/{questionId}':
+    '템플릿 질문 수정',
+  'DELETE /api/v1/templates/{templateId}/questions/{questionId}':
+    '템플릿 질문 삭제',
+  'POST /api/v1/templates/{templateId}/questions/{questionId}/duplicate':
+    '템플릿 질문 복제',
+  'PUT /api/v1/templates/{templateId}/logic': '템플릿 조건부 로직 저장',
   'POST /api/v1/templates/{templateId}/forms': '템플릿으로 폼 생성',
   'POST /api/v1/forms/{formId}/template': '폼을 템플릿으로 저장',
   'POST /api/v1/forms/{formId}/preview': '폼 미리보기',
