@@ -7,6 +7,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
+import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { PublishingService } from './../src/publishing/publishing.service.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
@@ -235,5 +236,46 @@ describe('Publishing (e2e)', () => {
     await call('put', `/forms/${id}/audience`)
       .send({ type: 'GRADE', grades: [1, 2] })
       .expect(200);
+  });
+
+  it('저장한 대상을 다시 읽는다', async () => {
+    const id = await createForm();
+    const read = async () =>
+      (await call('get', `/forms/${id}/audience`).expect(200)).body.data;
+    expect(await read()).toMatchObject({
+      type: 'ALL',
+      targetCount: null,
+      snapshotAt: null,
+    });
+
+    const saved = await call('put', `/forms/${id}/audience`)
+      .send({ type: 'CUSTOM', studentIds: [studentIds[0]] })
+      .expect(200);
+    expect(await read()).toEqual({
+      type: 'CUSTOM',
+      grades: null,
+      classes: null,
+      studentIds: [studentIds[0]],
+      ...saved.body.data,
+      students: [{ id: studentIds[0], name: '학생1', studentNumber: 1101 }],
+    });
+
+    await call('put', `/forms/${id}/audience`)
+      .send({ type: 'GRADE', grades: [2] })
+      .expect(200);
+    const grade = await read();
+    expect(grade).toMatchObject({ type: 'GRADE', grades: [2] });
+    expect(grade).not.toHaveProperty('students');
+
+    // 조회자는 403, 멤버가 아니면 404
+    const [{ userId }] = await db
+      .getRepository(FormMember)
+      .findBy({ formId: id });
+    await db
+      .getRepository(FormMember)
+      .update({ formId: id, userId }, { role: 'VIEWER' });
+    await call('get', `/forms/${id}/audience`).expect(403);
+    await db.getRepository(FormMember).delete({ formId: id, userId });
+    await call('get', `/forms/${id}/audience`).expect(404);
   });
 });

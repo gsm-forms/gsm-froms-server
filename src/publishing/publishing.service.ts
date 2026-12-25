@@ -188,6 +188,42 @@ export class PublishingService {
     });
   }
 
+  /** 저장한 대상 조건. CUSTOM이면 지정 학생(명단에서 빠진 학생 포함)의 이름·학번도 준다 */
+  async audience(user: User, formId: number) {
+    await this.access.require(formId, user, 'OWNER', 'EDITOR');
+    const saved = await this.dataSource
+      .getRepository(FormAudience)
+      .findOneBy({ formId });
+    if (!saved) {
+      return {
+        type: 'ALL' as const,
+        grades: null,
+        classes: null,
+        studentIds: [],
+        targetCount: null,
+        snapshotAt: null,
+      };
+    }
+    const { type, grades, classes, studentIds, snapshotAt } = saved;
+    const students =
+      type === 'CUSTOM'
+        ? await this.dataSource.getRepository(RosterStudent).find({
+            select: { id: true, name: true, studentNumber: true },
+            where: { id: In(studentIds) },
+            order: { studentNumber: 'ASC', id: 'ASC' },
+          })
+        : undefined;
+    return {
+      type,
+      grades,
+      classes,
+      studentIds,
+      targetCount: studentIds.length,
+      snapshotAt,
+      ...(students && { students }),
+    };
+  }
+
   async previewAudience(user: User, formId: number, audience: Audience) {
     const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {

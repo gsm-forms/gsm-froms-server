@@ -43,6 +43,7 @@ export const SUMMARIES: Record<string, string> = {
 
   'PATCH /api/v1/forms/{formId}/status': '폼 상태 변경 (게시·마감 등)',
   'PATCH /api/v1/forms/{formId}/settings': '폼 설정 변경',
+  'GET /api/v1/forms/{formId}/audience': '저장한 응답 대상 조회',
   'PUT /api/v1/forms/{formId}/audience': '응답 대상 지정',
   'GET /api/v1/forms/{formId}/audience/preview': '응답 대상 미리보기',
   'GET /api/v1/forms/{formId}/share': '공유 링크 조회',
