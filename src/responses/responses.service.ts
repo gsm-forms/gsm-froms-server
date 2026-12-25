@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   DataSource,
   type EntityManager,
+  In,
   LessThanOrEqual,
   MoreThan,
 } from 'typeorm';
@@ -25,7 +26,11 @@ import type { Env } from '../config/env.schema.js';
 import { attachFiles } from '../files/attach-files.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
-import { type VersionContent } from '../publishing/form-version.entity.js';
+import { FormMember } from '../forms/form-member.entity.js';
+import {
+  FormVersion,
+  type VersionContent,
+} from '../publishing/form-version.entity.js';
 import {
   effectiveStatus,
   formClosed,
@@ -301,6 +306,11 @@ export class ResponsesService {
         skip: (page - 1) * size,
         take: size,
       });
+    const owners = await this.dataSource.getRepository(FormMember).find({
+      where: { formId: In(rows.map((r) => r.formId)), role: 'OWNER' },
+      relations: { user: true },
+    });
+    const ownerNames = new Map(owners.map((m) => [m.formId, m.user.name]));
     const now = new Date();
     return new Page(
       rows.map((r) => ({
@@ -309,18 +319,24 @@ export class ResponsesService {
         formTitle: r.form.title,
         submittedAt: r.submittedAt,
         status: effectiveStatus(r.form, now),
+        closeAt: r.form.closeAt,
+        owner: { name: ownerNames.get(r.formId) ?? null },
       })),
       { page, size, totalCount },
     );
   }
 
+  /** 마감돼도 본인 응답은 답한 버전의 질문과 함께 볼 수 있다 */
   async myResponse(user: User, formId: number) {
-    const found = await this.findMine(this.dataSource.manager, user, formId);
+    const db = this.dataSource.manager;
+    const found = await this.findMine(db, user, formId);
     if (!found) throw responseNotFound();
-    const form = await this.dataSource.manager.findOneByOrFail(Form, {
-      id: formId,
+    const form = await db.findOneByOrFail(Form, { id: formId });
+    const { content } = await db.findOneByOrFail(FormVersion, {
+      formId,
+      version: found.version,
     });
-    return toMine(found, form);
+    return { ...content, ...toMine(found, form) };
   }
 
   edit(user: User, formId: number, { answers }: Edit) {
