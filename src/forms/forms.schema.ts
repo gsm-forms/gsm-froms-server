@@ -7,10 +7,11 @@ const description = z.string().max(5000);
 
 export const formIdSchema = z.coerce.number().int().min(1).max(4294967295);
 
-// 아직 지원하지 않는 키(templateId·coverFileId)를 조용히 버리지 않도록 모르는 키는 400
+// 지원하지 않는 키(coverFileId 등)를 조용히 버리지 않도록 모르는 키는 400
 export const createFormSchema = z.strictObject({
   title,
   description: description.optional(),
+  templateId: z.number().int().min(1).max(4294967295).optional(),
 });
 export type CreateForm = z.infer<typeof createFormSchema>;
 
