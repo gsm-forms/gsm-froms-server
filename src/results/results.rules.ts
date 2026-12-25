@@ -164,12 +164,14 @@ const union = <T extends { id: string }>(newer: T[], older: T[]) => [
 /**
  * 문항별 집계. 게시 버전이 여럿이면 질문 id로 합치고, 정의는 그 질문이 있는 가장 새 버전을 쓴다.
  * 문항마다 answered + skipped(분기로 안 보임) + unanswered = 그 질문이 있는 버전의 응답 수.
- * 원문을 못 보는 역할(canReadRaw=false)에게는 분기 관련 문항의 수를 모두 숨긴다
+ * 원문을 못 보는 역할(canReadRaw=false)에게는 분기 관련 문항의 수를 모두 숨긴다.
+ * 받는 중인 투표(sealed)는 역할과 상관없이 모든 문항을 숨긴다
  */
 export function statistics(
   versions: { version: number; content: VersionContent }[],
   responses: Response[],
   canReadRaw = false,
+  sealed = false,
 ) {
   const latest = new Map<number, Question>();
   const contents = new Map<number, VersionContent>();
@@ -216,7 +218,11 @@ export function statistics(
     }
   }
   const restricted = new Set(
-    canReadRaw ? [] : versions.flatMap((v) => branchQuestions(v.content)),
+    sealed
+      ? latest.keys()
+      : canReadRaw
+        ? []
+        : versions.flatMap((v) => branchQuestions(v.content)),
   );
   return {
     totalResponses: responses.length,

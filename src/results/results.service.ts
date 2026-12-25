@@ -21,6 +21,7 @@ import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { assertNotVote, votesSealed } from '../publishing/publishing.rules.js';
 import { PublishingService } from '../publishing/publishing.service.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { isTargeted } from '../publishing/targeted.js';
@@ -162,7 +163,9 @@ export class ResultsService {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
     const { page, size, columns, grade, classNum, status } = query;
     return this.dataSource.transaction(async (tx) => {
-      const named = (await this.form(tx, formId)).anonymity === 'NAMED';
+      const form = await this.form(tx, formId);
+      assertNotVote(form);
+      const named = form.anonymity === 'NAMED';
       if (!named && (grade || classNum)) {
         throw new ForbiddenException({
           code: 'ANONYMOUS_FORM',
@@ -228,7 +231,9 @@ export class ResultsService {
   async detail(user: User, formId: number, responseId: string) {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
     return this.dataSource.transaction(async (tx) => {
-      const named = (await this.form(tx, formId)).anonymity === 'NAMED';
+      const form = await this.form(tx, formId);
+      assertNotVote(form);
+      const named = form.anonymity === 'NAMED';
       const query = tx
         .createQueryBuilder(FormResponse, 'r')
         .addSelect('r.history')
@@ -270,6 +275,7 @@ export class ResultsService {
           where: { formId },
         }),
         role === 'OWNER' || role === 'RESULT_MANAGER',
+        votesSealed(await this.form(tx, formId)),
       ),
       todayResponses: await tx.countBy(FormResponse, {
         formId,
@@ -476,6 +482,9 @@ export class ResultsService {
 
   /** 요청할 때와 내려받을 때 같은 규칙으로 막는다 */
   private assertExportable(form: Form, job: ResultExport) {
+    if (form.voteMode) {
+      throw exportNotAllowed('투표 폼은 내보낼 수 없습니다');
+    }
     if (form.anonymity === 'UNLINKED') {
       throw exportNotAllowed('익명 비연결 폼은 내보낼 수 없습니다');
     }

@@ -73,6 +73,13 @@ export class CapacityService {
           message: '익명 폼에는 정원을 둘 수 없습니다',
         });
       }
+      // 정원이 차는 순간 마지막에 투표한 사람의 선택이 드러난다
+      if (form.voteMode) {
+        throw new ForbiddenException({
+          code: 'VOTE_FORM',
+          message: '투표 폼에는 정원을 둘 수 없습니다',
+        });
+      }
       const question = limitableQuestion(
         await tx.findBy(Question, { formId }),
         optionId,
