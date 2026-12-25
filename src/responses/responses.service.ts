@@ -76,19 +76,23 @@ const draftConflict = () =>
 
 const responseNotFound = () => new NotFoundException('제출한 응답이 없습니다');
 
-const toMine = (r: FormResponse) => ({
-  responseId: r.id,
-  version: r.version,
-  answers: r.answers,
-  submittedAt: r.submittedAt,
-  updatedAt: r.updatedAt ?? r.submittedAt,
-  history: r.history ?? [],
-});
-
 const toReceipt = ({ id, submittedAt }: FormResponse) => ({
   responseId: id,
   submittedAt,
   receipt: id.slice(0, 12).toUpperCase(),
+});
+
+const toMine = (
+  r: FormResponse,
+  { allowEdit, editUntil }: Pick<Form, 'allowEdit' | 'editUntil'>,
+) => ({
+  ...toReceipt(r),
+  version: r.version,
+  answers: r.answers,
+  updatedAt: r.updatedAt ?? r.submittedAt,
+  history: r.history ?? [],
+  allowEdit,
+  editUntil,
 });
 
 @Injectable()
@@ -313,7 +317,10 @@ export class ResponsesService {
   async myResponse(user: User, formId: number) {
     const found = await this.findMine(this.dataSource.manager, user, formId);
     if (!found) throw responseNotFound();
-    return toMine(found);
+    const form = await this.dataSource.manager.findOneByOrFail(Form, {
+      id: formId,
+    });
+    return toMine(found, form);
   }
 
   edit(user: User, formId: number, { answers }: Edit) {
@@ -344,7 +351,7 @@ export class ResponsesService {
       }
       // 답에서 뺀 파일은 이력이 가리키므로 응답에 붙은 채로 둔다
       await this.attachAnswerFiles(tx, content, user, mine, next.answers);
-      return toMine(Object.assign(mine, next));
+      return toMine(Object.assign(mine, next), form!);
     });
   }
 
