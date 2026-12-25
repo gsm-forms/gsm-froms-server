@@ -73,6 +73,25 @@ describe('DiscordService', () => {
     ).toThrow(expect.objectContaining({ status: 502 }));
   });
 
+  it('여러 서버 중 한 곳에만 참여해도 연동하고, 확인 못 한 서버가 있으면 502', async () => {
+    const many = service({ ...env, DISCORD_GUILD_ID: '1000, 2000' });
+    const unknownMember = () =>
+      Promise.resolve(Response.json({ code: 10007 }, { status: 404 }));
+    const broken = () =>
+      Promise.resolve(Response.json({ code: 10004 }, { status: 404 }));
+
+    fetchMock.mockImplementationOnce(broken);
+    await many.link(1, '123');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockImplementationOnce(broken);
+    fetchMock.mockImplementationOnce(unknownMember);
+    await expect(many.link(1, '123')).rejects.toMatchObject({ status: 502 });
+
+    fetchMock.mockImplementation(unknownMember);
+    await expect(many.link(1, '123')).rejects.toMatchObject({ status: 403 });
+  });
+
   it('숫자가 아닌 Discord ID는 저장하지 않는다', async () => {
     await expect(service().link(1, 'undefined')).rejects.toMatchObject({
       status: 502,

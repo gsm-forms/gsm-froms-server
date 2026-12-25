@@ -26,6 +26,7 @@ export const envSchema = z.object({
   DISCORD_CLIENT_SECRET: optional,
   DISCORD_REDIRECT_URI: optional.pipe(z.url().optional()),
   DISCORD_BOT_TOKEN: optional,
+  // 학생이 참여해 있어야 하는 서버 ID. 쉼표로 여러 개를 쓰면 한 곳만 참여해도 된다
   DISCORD_GUILD_ID: optional,
   // 명단 동기화를 실행할 수 있는 서비스 운영자 이메일 (쉼표로 구분)
   OPERATOR_EMAILS: z

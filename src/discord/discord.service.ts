@@ -247,10 +247,34 @@ export class DiscordService {
     return 'SEND_FAILED';
   }
 
+  /** 설정한 서버 중 한 곳에라도 참여해 있으면 true */
   private async isMember(discordId: string): Promise<boolean> {
-    const guild = this.config.get('DISCORD_GUILD_ID', { infer: true });
+    const guilds = this.config
+      .get('DISCORD_GUILD_ID', { infer: true })
+      ?.split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
     const token = this.config.get('DISCORD_BOT_TOKEN', { infer: true });
-    if (!guild || !token) throw upstreamError();
+    if (!guilds?.length || !token) throw upstreamError();
+    let failure: unknown;
+    for (const guild of guilds) {
+      try {
+        if (await this.isGuildMember(guild, token, discordId)) return true;
+      } catch (error) {
+        // 한 서버의 설정이 틀려도 다른 서버의 참여는 인정한다
+        failure = error;
+      }
+    }
+    // 확인하지 못한 서버가 있으면 미참여로 단정하지 않는다
+    if (failure) throw failure;
+    return false;
+  }
+
+  private async isGuildMember(
+    guild: string,
+    token: string,
+    discordId: string,
+  ): Promise<boolean> {
     const response = await fetch(
       `https://discord.com/api/v10/guilds/${guild}/members/${discordId}`,
       {
@@ -278,7 +302,9 @@ export class DiscordService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    this.logger.warn(`Discord 서버 참여 확인 실패: ${response.status}`);
+    this.logger.warn(
+      `Discord 서버 참여 확인 실패: ${guild} ${response.status}`,
+    );
     throw upstreamError();
   }
 }
