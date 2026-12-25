@@ -66,6 +66,14 @@ export class PublishingController {
     return this.publishing.setAudience(user, formId, body);
   }
 
+  @Get('audience')
+  audience(
+    @CurrentUser() user: User,
+    @Param('formId', { schema: formIdSchema }) formId: number,
+  ) {
+    return this.publishing.audience(user, formId);
+  }
+
   @Get('audience/preview')
   previewAudience(
     @CurrentUser() user: User,
