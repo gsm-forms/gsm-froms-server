@@ -8,7 +8,11 @@ compose() { docker compose --env-file .env.production -f docker-compose.prod.yml
 
 prev=$(docker inspect "$(compose ps -q app)" --format '{{.Config.Image}}' 2>/dev/null | sed 's/.*://')
 
-compose up -d --wait --wait-timeout 300 && exit 0
+if compose up -d --wait --wait-timeout 300; then
+  # 되돌릴 수 있게 최근 5개만 남긴다. 정리에 실패해도 배포는 성공이다
+  docker images ghcr.io/gsm-forms/gsm-froms-server --format '{{.Repository}}:{{.Tag}}' | tail -n +6 | xargs -r docker rmi
+  exit 0
+fi
 
 echo "배포 실패: 새 버전이 healthy가 되지 않았다" >&2
 compose logs --tail 50 app >&2
