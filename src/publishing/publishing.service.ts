@@ -161,8 +161,11 @@ export class PublishingService {
           message: '정원이 있는 폼은 익명으로 바꿀 수 없습니다',
         });
       }
+      // 예약 작업이 돌기 전에 마감 시각을 미뤄도 다시 열리지 않게, 지난 마감을 여기서 확정한다
+      const closed = effectiveStatus(form, now) === 'CLOSED';
       await tx.update(Form, formId, {
         ...dto,
+        ...(closed && { status: 'CLOSED' as const }),
         revision: () => 'revision + 1',
       });
       return { settings: toSettings(next), revision: revision + 1 };

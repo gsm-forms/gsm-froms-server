@@ -190,6 +190,23 @@ describe('Publishing (e2e)', () => {
     expect(locked.body.error.code).toBe('ANONYMITY_LOCKED');
   });
 
+  it('마감 시각이 지난 폼은 예약 작업 전에 마감을 미뤄도 다시 열리지 않는다', async () => {
+    const id = await createForm();
+    await addQuestion(id, '질문');
+    await status(id, { action: 'PUBLISH' }).expect(200);
+    await app
+      .get(DataSource)
+      .getRepository(Form)
+      .update(id, { closeAt: new Date(Date.now() - 1000) });
+    const detail = await call('get', `/forms/${id}`).expect(200);
+    await call('patch', `/forms/${id}/settings`)
+      .send({ closeAt: new Date(Date.now() + 3_600_000).toISOString() })
+      .set('If-Match', detail.headers.etag)
+      .expect(200);
+    const after = await call('get', `/forms/${id}`).expect(200);
+    expect(after.body.data.status).toBe('CLOSED');
+  });
+
   it('대상을 저장하고 바꿀 때의 영향을 미리 본다', async () => {
     const id = await createForm();
     const [first, second] = studentIds;
