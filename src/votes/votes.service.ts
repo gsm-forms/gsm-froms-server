@@ -1,7 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
-import { assertSeats, lockCapacities } from '../capacity/seats.js';
 import { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
@@ -53,7 +52,6 @@ export class VotesService {
           where: { id: user.id },
           lock: { mode: 'pessimistic_write' },
         });
-        await lockCapacities(tx, formId);
         const { content, version } = await openForm(tx, user, form);
         if (!form!.voteMode) throw notVoteForm();
         const mine = { formId, userId: user.id };
@@ -66,7 +64,6 @@ export class VotesService {
             value: single && optionIds.length === 1 ? optionIds[0] : optionIds,
           },
         ]);
-        await assertSeats(tx, formId, answers);
         await tx.insert(FormSubmission, mine);
         await tx.insert(FormResponse, {
           id: randomBytes(32).toString('hex'),
