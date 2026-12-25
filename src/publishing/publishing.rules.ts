@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -131,6 +132,25 @@ export function assertAnonymityKept(
   }
   if (hasResponses && after === 'UNLINKED' && before !== 'UNLINKED') {
     throw locked('응답을 받은 뒤에는 익명 비연결로 바꿀 수 없습니다');
+  }
+}
+
+/**
+ * 투표 폼의 표 수를 숨길 때인지. 받는 중에는 숫자가 바뀌는 것과 미제출자 명단을 비교하면
+ * 방금 투표한 사람의 선택이 드러난다
+ */
+export const votesSealed = (
+  form: Pick<Form, 'voteMode' | 'status' | 'openAt' | 'closeAt'>,
+  now = new Date(),
+) => form.voteMode && !isClosed(effectiveStatus(form, now));
+
+/** 투표는 마감 뒤에도 표를 하나씩 보여주지 않는다. 제출 시각으로 누구 표인지 맞춰 볼 수 있다 */
+export function assertNotVote({ voteMode }: Pick<Form, 'voteMode'>) {
+  if (voteMode) {
+    throw new ForbiddenException({
+      code: 'VOTE_FORM',
+      message: '투표 폼은 개별 응답을 볼 수 없습니다',
+    });
   }
 }
 

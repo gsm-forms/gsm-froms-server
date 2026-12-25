@@ -104,7 +104,7 @@ export async function loadResponses(
   return all.filter((r) => !rejected.has(r.id));
 }
 
-/** 지금 적용되는 정원들. 익명 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */
+/** 지금 적용되는 정원들. 익명·투표 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */
 export async function loadSeats(
   tx: EntityManager,
   formId: number,
@@ -115,7 +115,12 @@ export async function loadSeats(
     order: { questionId: 'ASC', optionId: 'ASC' },
   });
   if (!rows.length) return [];
-  if (!(await tx.existsBy(Form, { id: formId, anonymity: 'NAMED' }))) return [];
+  const limitable = {
+    id: formId,
+    anonymity: 'NAMED',
+    voteMode: false,
+  } as const;
+  if (!(await tx.existsBy(Form, limitable))) return [];
   const questions = await tx.findBy(Question, { formId });
   const responses = await loadResponses(tx, formId, keep);
   return rows

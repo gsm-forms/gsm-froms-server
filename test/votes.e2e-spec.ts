@@ -200,6 +200,65 @@ describe('Votes (e2e)', () => {
     await result().expect(409);
   });
 
+  it('작성자도 진행 중 표 수와 개별 표를 볼 수 없고, 마감하면 집계만 본다', async () => {
+    const { formId, a, b, settings, status, vote } = await publish();
+    const statistics = async () =>
+      (await call('get', `/forms/${formId}/statistics`).expect(200)).body.data;
+    await vote([a]).expect(201);
+    await vote([b], 0).expect(201);
+    expect(await statistics()).toMatchObject({
+      totalResponses: 2,
+      questions: [{ answeredCount: null, distribution: null, hidden: true }],
+    });
+
+    const [{ id: responseId }] = await db
+      .getRepository(FormResponse)
+      .findBy({ formId });
+    const secret = async () => {
+      for (const path of [
+        'responses',
+        'responses?status=CANCELED',
+        `responses/${responseId}`,
+        'applications',
+      ]) {
+        const res = await call('get', `/forms/${formId}/${path}`).expect(403);
+        expect(res.body.error.code).toBe('VOTE_FORM');
+      }
+      const res = await call('post', `/forms/${formId}/exports`)
+        .send({ format: 'CSV' })
+        .expect(403);
+      expect(res.body.error.code).toBe('EXPORT_NOT_ALLOWED');
+    };
+    await secret();
+    // 일시정지는 다시 열 수 있어 마감으로 보지 않는다
+    await status('PAUSE').expect(200);
+    expect((await statistics()).questions[0].answeredCount).toBeNull();
+    expect((await settings({ visibility: 'LISTED' })).status).toBe(200);
+
+    await status('CLOSE').expect(200);
+    await secret();
+    expect((await statistics()).questions[0].answeredCount).toBe(2);
+  });
+
+  it('투표 폼에는 정원을 둘 수 없고, 정원이 있으면 투표 폼으로 바꿀 수 없다', async () => {
+    const capacity = async (formId: number) => {
+      const { body } = await call('get', `/forms/${formId}`).expect(200);
+      const optionId = body.data.questions[0].options[0].id;
+      return call('put', `/forms/${formId}/options/${optionId}/capacity`).send({
+        capacity: 1,
+      });
+    };
+    const denied = await capacity((await create()).formId);
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('VOTE_FORM');
+
+    const plain = await create('SINGLE_CHOICE', false);
+    expect((await capacity(plain.formId)).status).toBe(200);
+    const locked = await plain.settings({ voteMode: true });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error.code).toBe('VOTE_MODE_LOCKED');
+  });
+
   it('선택형 질문 하나가 아니면 투표 폼으로 게시할 수 없다', async () => {
     const { status } = await create('SHORT_TEXT');
     await status('PUBLISH').expect(400);
