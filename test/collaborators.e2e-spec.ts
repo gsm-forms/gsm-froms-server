@@ -126,6 +126,7 @@ describe('Collaborators (e2e)', () => {
       formId,
       formTitle: '협업 폼',
       invitedBy: '협업학생1',
+      invitedByStudentNumber: 3401,
       role: 'VIEWER',
     });
     // 남의 초대는 수락할 수 없다
@@ -150,6 +151,7 @@ describe('Collaborators (e2e)', () => {
         id,
         studentId: studentIds[1],
         name: '협업학생2',
+        studentNumber: 3402,
         role: 'EDITOR',
         status: 'ACCEPTED',
       },
