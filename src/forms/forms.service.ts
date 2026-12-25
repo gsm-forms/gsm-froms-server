@@ -31,12 +31,15 @@ export class FormsService {
   ) {}
 
   /** DRAFT 폼을 만들고 만든 사람을 OWNER로 넣는다 */
-  create(user: User, { title, description }: Omit<CreateForm, 'templateId'>) {
+  create(
+    user: User,
+    { title, description, kind }: Omit<CreateForm, 'templateId'>,
+  ) {
     requireStudent(user);
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.save(
         Form,
-        tx.create(Form, { title, description: description ?? null }),
+        tx.create(Form, { title, description: description ?? null, kind }),
       );
       await tx.insert(FormMember, {
         formId: form.id,

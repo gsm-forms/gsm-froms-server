@@ -125,6 +125,7 @@ export class ResponsesService {
         version,
         ...content,
         respondent: { name: user.name, studentNumber: user.studentNumber },
+        kind: form!.kind,
         anonymity: form!.anonymity,
         voteMode: form!.voteMode,
         submitted,

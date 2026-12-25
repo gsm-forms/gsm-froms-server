@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
-import { FORM_STATUSES } from './form.entity.js';
+import { FORM_KINDS, FORM_STATUSES } from './form.entity.js';
 import { idParam, uint } from '../http/id.js';
 
 const title = z.string().trim().min(1).max(120);
@@ -13,6 +13,8 @@ export const createFormSchema = z.strictObject({
   title,
   description: description.optional(),
   templateId: uint.optional(),
+  // 생략하면 SURVEY, 템플릿으로 만들면 템플릿의 값
+  kind: z.enum(FORM_KINDS).optional(),
 });
 export type CreateForm = z.infer<typeof createFormSchema>;
 

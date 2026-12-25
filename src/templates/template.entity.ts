@@ -17,7 +17,12 @@ export type TemplateContent = Omit<VersionContent, 'cover'> & {
   cover?: { fileId: string; name: string; size: number };
   settings: Pick<
     Form,
-    'visibility' | 'anonymity' | 'resultVisibility' | 'allowEdit' | 'voteMode'
+    | 'kind'
+    | 'visibility'
+    | 'anonymity'
+    | 'resultVisibility'
+    | 'allowEdit'
+    | 'voteMode'
   >;
 };
 

@@ -12,6 +12,7 @@ import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
+import type { CreateForm } from '../forms/forms.schema.js';
 import { toCover, toCreated } from '../forms/form.view.js';
 import { LogicRule } from '../logic/logic-rule.entity.js';
 import { toRule } from '../logic/logic.view.js';
@@ -66,7 +67,11 @@ export class TemplatesService {
   async createForm(
     user: User,
     templateId: number,
-    { title, description }: FromTemplate & { description?: string },
+    {
+      title,
+      description,
+      kind,
+    }: FromTemplate & Pick<CreateForm, 'description' | 'kind'>,
   ) {
     requireStudent(user);
     return this.dataSource.transaction(async (tx) => {
@@ -78,6 +83,10 @@ export class TemplatesService {
       return this.create(tx, user, title, {
         ...template.content,
         description: description ?? template.content.description,
+        settings: {
+          ...template.content.settings,
+          ...(kind && { kind }),
+        },
       });
     });
   }
@@ -108,6 +117,7 @@ export class TemplatesService {
           ...body,
           ...(cover && { cover: toCover(form)! }),
           respondent: { name: user.name, studentNumber: user.studentNumber },
+          kind: form.kind,
           anonymity: settings.anonymity,
           voteMode: settings.voteMode,
           submitted: false,
@@ -148,6 +158,7 @@ export class TemplatesService {
       questions: questions.map(toQuestion),
       logic: rules.map(toRule),
       settings: {
+        kind: form.kind,
         visibility: form.visibility,
         anonymity: form.anonymity,
         resultVisibility: form.resultVisibility,

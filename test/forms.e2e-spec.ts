@@ -131,6 +131,20 @@ describe('Forms (e2e)', () => {
     expect(none.body.data).toEqual([]);
   });
 
+  it('kind는 만들 때 정하고 고칠 수 없다', async () => {
+    const survey = await create();
+    expect(survey.kind).toBe('SURVEY');
+    const res = await call(owner, 'post', '/forms')
+      .send({ title: '신청', kind: 'APPLICATION' })
+      .expect(201);
+    const found = await call(owner, 'get', `/forms/${res.body.data.id}`);
+    expect(found.body.data.kind).toBe('APPLICATION');
+    await call(owner, 'patch', `/forms/${res.body.data.id}`)
+      .set('If-Match', found.headers.etag)
+      .send({ kind: 'SURVEY' })
+      .expect(400);
+  });
+
   it('PATCH는 If-Match가 현재 revision일 때만 고치고 새 ETag를 준다', async () => {
     const { id } = await create();
     const patch = (ifMatch?: string) => {
