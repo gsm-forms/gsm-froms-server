@@ -2,9 +2,6 @@ import { INestApplication } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource, In } from 'typeorm';
@@ -23,13 +20,10 @@ const PNG = Buffer.from('\x89PNG\r\n\x1A\nfake', 'latin1');
 describe('Files (e2e)', () => {
   let app: INestApplication<App>;
   let db: DataSource;
-  let storage: string;
   const sids: string[] = [];
   const formIds: number[] = [];
 
   beforeAll(async () => {
-    storage = await mkdtemp(join(tmpdir(), 'gsm-files-'));
-    process.env.STORAGE_DIR = storage;
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -66,7 +60,6 @@ describe('Files (e2e)', () => {
     await app.get(FilesService).sweep();
     await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
     await app.close();
-    await rm(storage, { recursive: true, force: true });
   });
 
   const call = (
