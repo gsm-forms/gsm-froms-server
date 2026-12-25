@@ -24,6 +24,7 @@ import { FormVersion } from '../publishing/form-version.entity.js';
 import { PublishingService } from '../publishing/publishing.service.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { isTargeted } from '../publishing/targeted.js';
+import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { targetStudents } from '../publishing/target-students.js';
@@ -34,9 +35,11 @@ import type { User } from '../users/user.entity.js';
 import { toCsv, toTable, toXlsx } from './export.rules.js';
 import { ResultExport } from './result-export.entity.js';
 import {
+  changeHistory,
   kstDayStart,
   matchesSearch,
   MIN_GROUP,
+  responseStatus,
   statistics,
 } from './results.rules.js';
 import type {
@@ -79,25 +82,41 @@ const search = (
 };
 
 // DB에서 정렬하면 답(JSON)까지 sort_buffer에 올라 큰 응답에서 'Out of sort memory'가 난다
-const bySubmitted = (a: FormResponse, b: FormResponse) =>
-  a.submittedAt.getTime() - b.submittedAt.getTime();
-const byId = (a: FormResponse, b: FormResponse) => a.id.localeCompare(b.id);
+type Sortable = Pick<CanceledResponse, 'id' | 'submittedAt'>;
+const bySubmitted = (a: Sortable, b: Sortable) =>
+  a.submittedAt!.getTime() - b.submittedAt!.getTime();
+const byId = (a: Sortable, b: Sortable) => a.id.localeCompare(b.id);
 
 // 익명 폼은 respondent 자체를 담지 않는다
-const toRow = (
-  { id, version, respondent, submittedAt, answers }: FormResponse,
+const respondentOf = (
+  { respondent }: Pick<FormResponse, 'respondent'>,
   named: boolean,
-) => ({
-  responseId: id,
-  version,
-  ...(named && {
+) =>
+  named && {
     respondent: respondent && {
       name: respondent.name,
       studentNumber: respondent.studentNumber,
     },
-  }),
-  submittedAt,
-  answers,
+  };
+const toRow = (r: FormResponse, named: boolean) => ({
+  responseId: r.id,
+  version: r.version,
+  ...respondentOf(r, named),
+  status: responseStatus(r),
+  submittedAt: r.submittedAt,
+  updatedAt: r.updatedAt ?? r.submittedAt,
+  answers: r.answers,
+});
+
+// 취소한 응답은 답과 버전을 남기지 않는다
+const toCanceledRow = (r: CanceledResponse, named: boolean) => ({
+  responseId: r.id,
+  version: null,
+  ...respondentOf(r, named),
+  status: 'CANCELED' as const,
+  submittedAt: r.submittedAt!,
+  updatedAt: null,
+  answers: [],
 });
 
 /** 반별 대상·제출 인원. 익명 폼(submitted가 null)은 반별 제출 수로 낸 사람이 좁혀지므로 대상만 센다 */
@@ -141,19 +160,57 @@ export class ResultsService {
 
   async list(user: User, formId: number, query: ListResponses) {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
-    const { page, size, columns } = query;
+    const { page, size, columns, grade, classNum, status } = query;
     return this.dataSource.transaction(async (tx) => {
       const named = (await this.form(tx, formId)).anonymity === 'NAMED';
+      if (!named && (grade || classNum)) {
+        throw new ForbiddenException({
+          code: 'ANONYMOUS_FORM',
+          message: '익명 폼은 학년·반으로 거를 수 없습니다',
+        });
+      }
+      const inClass = ({ respondent }: Pick<FormResponse, 'respondent'>) =>
+        (!grade || respondent?.grade === grade) &&
+        (!classNum || respondent?.classNum === classNum);
+      const direction = query.sort === 'submittedAt,asc' ? 1 : -1;
+      const paged = <T extends FormResponse | CanceledResponse>(found: T[]) =>
+        found
+          .sort((a, b) => direction * bySubmitted(a, b) || byId(a, b))
+          .slice((page - 1) * size, page * size);
+
+      if (status === 'CANCELED') {
+        const keyword = query.keyword?.toLowerCase();
+        const canceled = await tx.find(CanceledResponse, {
+          relations: { respondent: named },
+          where: { formId, submittedAt: Not(IsNull()) },
+        });
+        // 답이 없어 이름·학번으로만 찾는다
+        const found = canceled.filter(
+          (r) =>
+            inClass(r) &&
+            !query.questionId &&
+            (!keyword ||
+              (named &&
+                [r.respondent?.name, r.respondent?.studentNumber].some((v) =>
+                  String(v ?? '')
+                    .toLowerCase()
+                    .includes(keyword),
+                ))),
+        );
+        const rows = paged(found).map((r) => toCanceledRow(r, named));
+        return new Page(rows, { page, size, totalCount: found.length });
+      }
+
       // shortcut: 답이 JSON이라 전부 읽어 메모리에서 거른다. 1인 1응답이라 전교생 수가 상한이고, 그보다 커지면 SQL로 옮긴다
       const all = await tx.find(FormResponse, {
         relations: { respondent: named },
         where: { formId },
       });
-      const direction = query.sort === 'submittedAt,asc' ? 1 : -1;
-      all.sort((a, b) => direction * bySubmitted(a, b) || byId(a, b));
       const versions = await tx.findBy(FormVersion, { formId });
-      const found = search(versions, all, query, named);
-      const rows = found.slice((page - 1) * size, page * size).map((r) => {
+      const found = search(versions, all, query, named).filter(
+        (r) => inClass(r) && (!status || responseStatus(r) === status),
+      );
+      const rows = paged(found).map((r) => {
         const row = toRow(r, named);
         return columns
           ? {
@@ -172,12 +229,34 @@ export class ResultsService {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
     return this.dataSource.transaction(async (tx) => {
       const named = (await this.form(tx, formId)).anonymity === 'NAMED';
-      const found = await tx.findOne(FormResponse, {
-        relations: { respondent: named },
-        where: { id: responseId, formId },
+      const query = tx
+        .createQueryBuilder(FormResponse, 'r')
+        .addSelect('r.history')
+        .where({ id: responseId, formId });
+      if (named) query.leftJoinAndSelect('r.respondent', 'u');
+      const found = await query.getOne();
+      if (!found) {
+        const canceled = await tx.findOne(CanceledResponse, {
+          relations: { respondent: named },
+          where: { id: responseId, formId, submittedAt: Not(IsNull()) },
+        });
+        if (!canceled) throw new NotFoundException('응답을 찾을 수 없습니다');
+        return {
+          ...toCanceledRow(canceled, named),
+          questions: [],
+          history: [],
+        };
+      }
+      const { content } = await tx.findOneByOrFail(FormVersion, {
+        formId,
+        version: found.version,
       });
-      if (!found) throw new NotFoundException('응답을 찾을 수 없습니다');
-      return toRow(found, named);
+      return {
+        ...toRow(found, named),
+        // 응답한 게시 버전의 질문
+        questions: content.questions,
+        history: changeHistory(found),
+      };
     });
   }
 

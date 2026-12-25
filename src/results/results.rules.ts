@@ -1,5 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { VersionContent } from '../publishing/form-version.entity.js';
-import type { Answer } from '../responses/form-response.entity.js';
+import type {
+  Answer,
+  FormResponse,
+} from '../responses/form-response.entity.js';
 import { visibleQuestions } from '../responses/responses.rules.js';
 
 export const MIN_GROUP = 5;
@@ -251,3 +255,36 @@ const KST = 9 * 3_600_000;
 /** 한국 시간으로 now가 속한 날의 0시 */
 export const kstDayStart = (now: Date) =>
   new Date(Math.floor((now.getTime() + KST) / DAY) * DAY - KST);
+
+export const responseStatus = ({ updatedAt }: { updatedAt: Date | null }) =>
+  updatedAt ? 'EDITED' : 'SUBMITTED';
+
+/** 수정할 때마다 언제 어떤 문항이 바뀌었는지. 오래된 것부터, 남아 있는 이력(최근 20번) 안에서만 */
+export function changeHistory(
+  r: Pick<
+    FormResponse,
+    'version' | 'answers' | 'submittedAt' | 'updatedAt' | 'history'
+  >,
+) {
+  const states = [
+    ...(r.history ?? []),
+    {
+      version: r.version,
+      answers: r.answers,
+      submittedAt: (r.updatedAt ?? r.submittedAt).toISOString(),
+    },
+  ];
+  const values = (answers: Answer[]) =>
+    new Map(answers.map((a) => [a.questionId, a.value]));
+  return states.slice(1).map((next, i) => {
+    const before = values(states[i].answers);
+    const after = values(next.answers);
+    return {
+      changedAt: next.submittedAt,
+      version: next.version,
+      changedQuestionIds: [
+        ...new Set([...before.keys(), ...after.keys()]),
+      ].filter((id) => !isDeepStrictEqual(before.get(id), after.get(id))),
+    };
+  });
+}

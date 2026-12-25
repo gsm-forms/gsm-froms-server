@@ -175,7 +175,22 @@ describe('Results (e2e)', () => {
     });
     const none = await results(formId, 'responses?keyword=없음').expect(200);
     expect(none.body.data).toEqual([]);
-    await results(formId, `responses/${responseId}`).expect(200);
+    const one = await results(formId, `responses/${responseId}`).expect(200);
+    expect(one.body.data).toMatchObject({
+      status: 'SUBMITTED',
+      questions: [{ id: body.answers[0].questionId }],
+      history: [],
+    });
+    for (const [query, count] of [
+      ['grade=1&classNum=1', 1],
+      ['grade=2', 0],
+      ['status=SUBMITTED', 1],
+      ['status=EDITED', 0],
+      ['status=CANCELED', 0],
+    ] as const) {
+      const filtered = await results(formId, `responses?${query}`).expect(200);
+      expect(filtered.body.meta.totalCount).toBe(count);
+    }
     await results(formId, `responses/${'0'.repeat(64)}`).expect(404);
 
     const stats = await results(formId, 'statistics').expect(200);
@@ -219,6 +234,34 @@ describe('Results (e2e)', () => {
     }
   });
 
+  it('수정 이력과 취소한 응답을 보여준다', async () => {
+    const { formId, body } = await publish({ allowEdit: true });
+    const { responseId } = (
+      await submit(formId, randomUUID(), body).expect(201)
+    ).body.data;
+    const { questionId } = body.answers[0];
+    await call('put', `/forms/${formId}/responses/me`)
+      .send({ answers: [{ questionId, value: '고친 답' }] })
+      .expect(200);
+    const edited = await results(formId, `responses/${responseId}`).expect(200);
+    expect(edited.body.data).toMatchObject({
+      status: 'EDITED',
+      history: [{ changedQuestionIds: [questionId] }],
+    });
+
+    await call('delete', `/forms/${formId}/responses/me`).expect(204);
+    const live = await results(formId, 'responses').expect(200);
+    expect(live.body.data).toEqual([]);
+    const canceled = await results(
+      formId,
+      'responses?status=CANCELED&grade=1&keyword=결과학생',
+    ).expect(200);
+    expect(canceled.body.data).toMatchObject([
+      { responseId, status: 'CANCELED', answers: [] },
+    ]);
+    await results(formId, `responses/${responseId}`).expect(200);
+  });
+
   it('익명 폼은 응답자와 미제출자를 내지 않는다', async () => {
     const { formId, body } = await publish({
       anonymity: 'CREATOR_ANONYMOUS',
@@ -226,6 +269,7 @@ describe('Results (e2e)', () => {
     await submit(formId, randomUUID(), body).expect(201);
     const list = await results(formId, 'responses').expect(200);
     expect(list.body.data[0]).not.toHaveProperty('respondent');
+    await results(formId, 'responses?grade=1').expect(403);
     const byName = await results(formId, 'responses?keyword=결과학생');
     expect(byName.body.data).toEqual([]);
     const res = await results(formId, 'non-submitters').expect(403);

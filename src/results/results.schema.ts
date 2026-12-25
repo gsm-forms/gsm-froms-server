@@ -22,6 +22,11 @@ export const listResponsesSchema = z.object({
     .transform((s) => s.split(',').map(Number))
     .pipe(z.array(z.number().int().min(1)).max(200))
     .optional(),
+  // 반으로 좁히면 누가 냈는지 드러나므로 실명 폼에서만 쓸 수 있다
+  grade: z.coerce.number().int().min(1).max(3).optional(),
+  classNum: z.coerce.number().int().min(1).max(20).optional(),
+  // 생략하면 취소를 뺀 전부
+  status: z.enum(['SUBMITTED', 'EDITED', 'CANCELED']).optional(),
   ...pageQuery,
 });
 export type ListResponses = z.infer<typeof listResponsesSchema>;
