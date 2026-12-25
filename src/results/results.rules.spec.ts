@@ -1,5 +1,10 @@
 import type { VersionContent } from '../publishing/form-version.entity.js';
-import { matchesSearch, statistics, kstDayStart } from './results.rules.js';
+import {
+  matchesSearch,
+  statistics,
+  kstDayStart,
+  changeHistory,
+} from './results.rules.js';
 
 const question = (id: number, type: string) => ({
   id,
@@ -201,4 +206,26 @@ it('kstDayStart는 KST 0시에 날짜가 바뀐다', () => {
   const start = (iso: string) => kstDayStart(new Date(iso)).toISOString();
   expect(start('2026-12-24T14:59:59.999Z')).toBe('2026-12-23T15:00:00.000Z');
   expect(start('2026-12-24T15:00:00.000Z')).toBe('2026-12-24T15:00:00.000Z');
+});
+
+it('changeHistory는 수정마다 바뀐 문항만 낸다', () => {
+  const at = (n: number) => `2026-12-0${n}T00:00:00.000Z`;
+  expect(
+    changeHistory({
+      version: 2,
+      answers: [{ questionId: 1, value: 'b' }],
+      submittedAt: new Date(at(1)),
+      updatedAt: new Date(at(2)),
+      history: [
+        {
+          version: 1,
+          answers: [
+            { questionId: 1, value: 'a' },
+            { questionId: 2, value: 'x' },
+          ],
+          submittedAt: at(1),
+        },
+      ],
+    }),
+  ).toEqual([{ changedAt: at(2), version: 2, changedQuestionIds: [1, 2] }]);
 });
