@@ -14,6 +14,7 @@ import {
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -30,6 +31,7 @@ export class ApplicationsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(user: User, formId: number, query: ListApplications) {
@@ -110,11 +112,11 @@ export class ApplicationsService {
       });
     }
     const status = dto.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
-    return this.dataSource.transaction(async (tx) => {
+    const notice = await this.dataSource.transaction(async (tx) => {
       await lockCapacities(tx, formId); // 다시 승인할 때 제출과 차례로 돈다
       // 응답 행을 잠가 같은 신청의 검토·취소가 차례로 돌게 한다
       const response = await tx.findOne(FormResponse, {
-        select: { id: true },
+        select: { id: true, respondentId: true },
         where: { id: responseId, formId },
         lock: { mode: 'pessimistic_write' },
       });
@@ -138,7 +140,30 @@ export class ApplicationsService {
         reviewedById: user.id,
         reviewedAt: new Date(),
       });
-      return { status };
+      // 같은 결정을 되풀이하면 알리지 않는다(반려는 사유까지 같을 때). 비연결 익명 응답은 알릴 계정이 없다
+      const repeated =
+        current?.status === status &&
+        (status === 'APPROVED' || current.reason === dto.reason);
+      if (repeated || !response.respondentId) return null;
+      const { title } = await tx.findOneByOrFail(Form, { id: formId });
+      return { userId: response.respondentId, formTitle: title };
     });
+    if (notice) {
+      const approved = status === 'APPROVED';
+      const result = `'${notice.formTitle}' 신청이 ${approved ? '승인' : '반려'}되었어요.`;
+      await this.notifications.notify({
+        userId: notice.userId,
+        type: `APPLICATION_${status}`,
+        title: approved ? '신청이 승인되었어요' : '신청이 반려되었어요',
+        body: (approved ? result : `${result}\n사유: ${dto.reason}`).slice(
+          0,
+          1000,
+        ),
+        link: null,
+        // 결정이 바뀌었다가 돌아오면 다시 알린다
+        dedupeKey: `review:${responseId}:${Date.now()}`,
+      });
+    }
+    return { status };
   }
 }

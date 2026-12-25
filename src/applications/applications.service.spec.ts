@@ -1,6 +1,7 @@
 import type { DataSource, EntityManager } from 'typeorm';
 import type { FormAccess } from '../forms/form-access.service.js';
 import { FormResponse } from '../responses/form-response.entity.js';
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import type { User } from '../users/user.entity.js';
 import { ApplicationReview } from './application-review.entity.js';
 import { reviewSchema } from './applications.schema.js';
@@ -8,11 +9,19 @@ import { ApplicationsService } from './applications.service.js';
 
 const user = { id: 1 } as User;
 
-function setup(status?: string, found = status !== 'CANCELED') {
+function setup(
+  status?: string,
+  found = status !== 'CANCELED',
+  reason: string | null = null,
+) {
   const save = vi.fn();
+  const notify = vi.fn();
   const tx = {
-    findOne: vi.fn().mockResolvedValue(found ? { id: 'r' } : null),
-    findOneBy: vi.fn().mockResolvedValue(status ? { status } : null),
+    findOne: vi
+      .fn()
+      .mockResolvedValue(found ? { id: 'r', respondentId: 2 } : null),
+    findOneByOrFail: vi.fn().mockResolvedValue({ title: '신청 폼' }),
+    findOneBy: vi.fn().mockResolvedValue(status ? { status, reason } : null),
     existsBy: vi.fn().mockResolvedValue(status === 'CANCELED'),
     save,
     find: vi.fn().mockResolvedValue([]), // 정원 없는 폼
@@ -25,10 +34,11 @@ function setup(status?: string, found = status !== 'CANCELED') {
     {
       require: vi.fn().mockResolvedValue('OWNER'),
     } as unknown as FormAccess,
+    { notify } as unknown as NotificationsService,
   );
   const review = (body: object) =>
     service.review(user, 7, 'r', reviewSchema.parse(body));
-  return { review, save, tx };
+  return { review, save, tx, notify };
 }
 
 describe('ApplicationsService.review', () => {
@@ -63,6 +73,37 @@ describe('ApplicationsService.review', () => {
         reviewedById: 1,
       }),
     );
+  });
+
+  it('결정이 바뀔 때만 응답자에게 알린다', async () => {
+    const rejected = setup('APPROVED');
+    await rejected.review({ decision: 'REJECT', reason: '정원 초과' });
+    expect(rejected.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 2,
+        type: 'APPLICATION_REJECTED',
+        body: "'신청 폼' 신청이 반려되었어요.\n사유: 정원 초과",
+      }),
+    );
+    const again = setup('APPROVED');
+    await again.review({ decision: 'APPROVE' });
+    expect(again.notify).not.toHaveBeenCalled();
+  });
+
+  it('반려 사유가 바뀌면 다시 알리고, 같으면 알리지 않는다', async () => {
+    const same = setup('REJECTED', true, '정원 초과');
+    await same.review({ decision: 'REJECT', reason: '정원 초과' });
+    expect(same.notify).not.toHaveBeenCalled();
+    const changed = setup('REJECTED', true, '정원 초과');
+    await changed.review({ decision: 'REJECT', reason: '서류 누락' });
+    expect(changed.notify).toHaveBeenCalledOnce();
+  });
+
+  it('비연결 익명 응답은 알리지 않는다', async () => {
+    const { review, notify, tx } = setup();
+    tx.findOne.mockResolvedValue({ id: 'r', respondentId: null });
+    await review({ decision: 'APPROVE' });
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('취소된 신청은 409, 없는 응답은 404', async () => {

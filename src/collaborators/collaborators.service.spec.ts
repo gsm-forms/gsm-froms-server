@@ -1,5 +1,6 @@
 import type { DataSource, EntityManager } from 'typeorm';
 import type { FormAccess } from '../forms/form-access.service.js';
+import type { NotificationsService } from '../notifications/notifications.service.js';
 import type { User } from '../users/user.entity.js';
 import { CollaboratorsService } from './collaborators.service.js';
 import type { InvitationStatus } from './form-invitation.entity.js';
@@ -35,6 +36,7 @@ function setup(status: InvitationStatus, isMember = false) {
       transaction: (fn: (t: EntityManager) => unknown) => fn(tx),
     } as unknown as DataSource,
     {} as FormAccess,
+    {} as NotificationsService,
   );
   return { service, insert };
 }
@@ -63,4 +65,49 @@ describe('CollaboratorsService.accept', () => {
       expect(insert).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('CollaboratorsService.invite', () => {
+  async function invite(accounts: object[]) {
+    const notify = vi.fn();
+    const query = {
+      innerJoin: () => query,
+      where: () => query,
+      getMany: async () => accounts,
+    };
+    const tx = {
+      findOne: vi.fn().mockResolvedValue({ id: 7, title: '협업 폼' }),
+      findOneBy: vi
+        .fn()
+        .mockResolvedValueOnce({ id: 9, studentNumber: 1102, name: '초대' })
+        .mockResolvedValue(null),
+      save: vi.fn().mockResolvedValue({ id: 5 }),
+      createQueryBuilder: () => query,
+    } as unknown as EntityManager;
+    const service = new CollaboratorsService(
+      {
+        transaction: (fn: (t: EntityManager) => unknown) => fn(tx),
+      } as unknown as DataSource,
+      { require: vi.fn() } as unknown as FormAccess,
+      { notify } as unknown as NotificationsService,
+    );
+    await expect(
+      service.invite(user, 7, { studentId: 9, role: 'VIEWER' }),
+    ).resolves.toEqual({ id: 5, status: 'PENDING' });
+    return notify;
+  }
+
+  it('초대받은 학생의 계정 중 자격이 있는 계정에만 알린다', async () => {
+    const notify = await invite([
+      { ...student, id: 2 },
+      { ...student, id: 3, studentRole: 'WITHDRAWN' },
+    ]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: 2, type: 'COLLABORATOR_INVITED' }),
+    );
+  });
+
+  it('로그인한 적 없는 학생은 알림 없이 초대만 한다', async () => {
+    expect(await invite([])).not.toHaveBeenCalled();
+  });
 });
