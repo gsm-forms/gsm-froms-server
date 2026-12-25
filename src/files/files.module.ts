@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { LocalDisk, StorageModule } from '@nestjs/storage';
 import type { Env } from '../config/env.schema.js';
 import { FormsModule } from '../forms/forms.module.js';
-import { ResponsesModule } from '../responses/responses.module.js';
 import { FilesController } from './files.controller.js';
 import { FilesService } from './files.service.js';
 
@@ -21,7 +20,6 @@ import { FilesService } from './files.service.js';
       }),
     }),
     FormsModule,
-    ResponsesModule,
   ],
   controllers: [FilesController],
   providers: [FilesService],

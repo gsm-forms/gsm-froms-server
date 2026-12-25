@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,7 +14,7 @@ import { loadSeats } from '../capacity/seats.js';
 import type { Env } from '../config/env.schema.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
-import { toCover } from '../forms/form.view.js';
+import { toCover, toSettings } from '../forms/form.view.js';
 import { Form } from '../forms/form.entity.js';
 import { toRule } from '../logic/logic.view.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
@@ -37,8 +35,13 @@ import {
   voteQuestion,
 } from './publishing.rules.js';
 import type { Audience, ChangeStatus, Settings } from './publishing.schema.js';
-import { respondUrl, toSettings } from './publishing.view.js';
+import { respondUrl } from './publishing.view.js';
 import { submittedStudentIds } from './submitted-students.js';
+import {
+  assertRevision,
+  lockForm,
+  requireIfMatch,
+} from '../forms/form-edit.js';
 
 @Injectable()
 export class PublishingService {
@@ -93,24 +96,10 @@ export class PublishingService {
     dto: Settings & { resultPublishAt?: Date | null },
   ) {
     const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    if (revision === null) {
-      throw new HttpException(
-        {
-          code: 'PRECONDITION_REQUIRED',
-          message: 'If-Match 헤더에 GET으로 받은 ETag가 필요합니다',
-        },
-        HttpStatus.PRECONDITION_REQUIRED,
-      );
-    }
+    requireIfMatch(revision);
     return this.locked(formId, async (tx, form) => {
       await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
-      if (revision !== form.revision) {
-        throw new ConflictException({
-          code: 'REVISION_CONFLICT',
-          message:
-            '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
-        });
-      }
+      assertRevision(form, revision!);
       // 설정 전체를 그대로 다시 보내는 편집자는 막지 않는다
       if (
         role !== 'OWNER' &&
@@ -308,11 +297,7 @@ export class PublishingService {
     fn: (tx: EntityManager, form: Form) => Promise<T>,
   ): Promise<T> {
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      const form = await lockForm(tx, formId);
       return fn(tx, form);
     });
   }

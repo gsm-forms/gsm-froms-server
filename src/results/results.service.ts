@@ -20,11 +20,9 @@ import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
-import { effectiveStatus } from '../publishing/publishing.rules.js';
 import { PublishingService } from '../publishing/publishing.service.js';
 import { submittedStudentIds } from '../publishing/submitted-students.js';
 import { isTargeted } from '../publishing/targeted.js';
-import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { targetStudents } from '../publishing/target-students.js';
@@ -40,14 +38,9 @@ import type {
   NonSubmitters,
   ResultVisibility,
 } from './results.schema.js';
+import { openResults } from '../publishing/public-results.js';
 
 const EXPORT_TTL_MS = 24 * 3_600_000;
-
-const notPublic = () =>
-  new ForbiddenException({
-    code: 'RESULT_NOT_PUBLIC',
-    message: '공개된 결과가 아닙니다',
-  });
 
 const exportExpired = () =>
   new GoneException({
@@ -265,32 +258,15 @@ export class ResultsService {
    */
   async publicResults(user: User | null, formId: number) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOneBy(Form, { id: formId });
-      const now = new Date();
-      if (
-        !form ||
-        form.resultVisibility === 'PRIVATE' ||
-        !['CLOSED', 'ARCHIVED'].includes(effectiveStatus(form, now)) ||
-        (form.resultPublishAt && form.resultPublishAt > now)
-      ) {
-        throw notPublic();
-      }
-      if (
-        form.resultVisibility === 'AFTER_CLOSE' &&
-        !(user && (await isTargeted(tx, user, formId)))
-      ) {
-        throw notPublic();
-      }
-      // 신고로 정지한 폼은 마감돼 있어도 기각 전까지 공개하지 않는다
-      if (await tx.existsBy(FormReport, { formId, status: 'SUSPENDED' })) {
-        throw notPublic();
-      }
-      const versions = await tx.find(FormVersion, {
-        where: { formId },
-        order: { version: 'DESC' },
-      });
-      // 게시한 적 없는 폼은 내용을 보여주지 않는다
-      if (!versions.length) throw notPublic();
+      const { versions } = await openResults(
+        tx,
+        await tx.findOneBy(Form, { id: formId }),
+        async (form) =>
+          form.resultVisibility === 'PUBLIC' ||
+          (form.resultVisibility === 'AFTER_CLOSE' &&
+            !!user &&
+            (await isTargeted(tx, user, formId))),
+      );
       const responses = await tx.find(FormResponse, {
         select: { version: true, answers: true },
         where: { formId },

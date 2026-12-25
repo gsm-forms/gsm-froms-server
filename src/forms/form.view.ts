@@ -4,9 +4,33 @@ import type { FormSection } from '../questions/form-section.entity.js';
 import type { Question } from '../questions/question.entity.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { toRule } from '../logic/logic.view.js';
-import { toSettings } from '../publishing/publishing.view.js';
 import type { Form } from './form.entity.js';
 import type { FormRole } from './form-member.entity.js';
+
+type SettingsColumns = Pick<
+  Form,
+  | 'visibility'
+  | 'openAt'
+  | 'closeAt'
+  | 'allowEdit'
+  | 'editUntil'
+  | 'anonymity'
+  | 'voteMode'
+  | 'resultVisibility'
+  | 'resultPublishAt'
+>;
+
+export const toSettings = (f: SettingsColumns) => ({
+  visibility: f.visibility,
+  openAt: f.openAt,
+  closeAt: f.closeAt,
+  allowEdit: f.allowEdit,
+  editUntil: f.editUntil,
+  anonymity: f.anonymity,
+  voteMode: f.voteMode,
+  resultVisibility: f.resultVisibility,
+  resultPublishAt: f.resultPublishAt,
+});
 
 export const toCreated = ({ id, title, status, revision }: Form) => ({
   id,

@@ -6,6 +6,7 @@ import {
 } from '../forms/form.entity.js';
 import { AUDIENCE_TYPES } from './form-audience.entity.js';
 import { STATUS_ACTIONS } from './publishing.rules.js';
+import { idParam } from '../http/id.js';
 
 const date = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
 
@@ -37,7 +38,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 
 const grade = z.coerce.number().int().min(1).max(3);
 const classNum = z.coerce.number().int().min(1).max(20);
-const studentId = z.coerce.number().int().min(1).max(4294967295);
+const studentId = idParam;
 
 export const audienceSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ALL') }),
@@ -84,4 +85,4 @@ export const audiencePreviewSchema = z
   )
   .pipe(audienceSchema);
 
-export const versionSchema = z.coerce.number().int().min(1).max(4294967295);
+export const versionSchema = idParam;

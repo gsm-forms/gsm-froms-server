@@ -25,7 +25,8 @@ import { RosterStudent } from './roster-student.entity.js';
 import { RosterSync } from './roster-sync.entity.js';
 import type { SearchStudents } from './roster.schema.js';
 import { rosterState } from './roster-state.js';
-import { escapeLike, RateLimiter } from './roster.rules.js';
+import { RateLimiter } from './roster.rules.js';
+import { escapeLike } from '../config/db.js';
 
 const PAGE_SIZE = 100;
 const SAVE_CHUNK = 500;

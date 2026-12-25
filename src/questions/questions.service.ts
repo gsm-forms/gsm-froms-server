@@ -1,13 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { assertNotReferenced, recheckLogic } from '../logic/logic.rules.js';
 import type { User } from '../users/user.entity.js';
@@ -22,6 +20,11 @@ import type {
   UpdateSection,
 } from './questions.schema.js';
 import { toQuestion, toSection } from './questions.view.js';
+import {
+  assertRevision,
+  lockForm,
+  requireIfMatch,
+} from '../forms/form-edit.js';
 
 const MAX_SECTIONS = 50;
 const MAX_QUESTIONS = 200;
@@ -277,21 +280,9 @@ export class QuestionsService {
   ): Promise<{ result: T; revision: number }> {
     // 멤버가 아니면 If-Match보다 먼저 404를 줘서 폼이 있는지 드러내지 않는다
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    if (ifMatch === null) {
-      throw new HttpException(
-        {
-          code: 'PRECONDITION_REQUIRED',
-          message: 'If-Match 헤더에 GET으로 받은 ETag가 필요합니다',
-        },
-        HttpStatus.PRECONDITION_REQUIRED,
-      );
-    }
+    requireIfMatch(ifMatch);
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      const form = await lockForm(tx, formId);
       await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       // 게시 후에는 일시정지해야 고칠 수 있고, 재개하면 새 버전이 발행된다 (publishing/)
       if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
@@ -300,13 +291,7 @@ export class QuestionsService {
           message: '게시된 폼은 일시정지한 뒤에 구조를 고칠 수 있습니다',
         });
       }
-      if (ifMatch !== undefined && ifMatch !== form.revision) {
-        throw new ConflictException({
-          code: 'REVISION_CONFLICT',
-          message:
-            '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
-        });
-      }
+      if (ifMatch !== undefined) assertRevision(form, ifMatch);
       const result = await fn(tx);
       await tx.update(Form, formId, { revision: () => 'revision + 1' });
       return { result, revision: form.revision + 1 };

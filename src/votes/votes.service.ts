@@ -1,40 +1,26 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import { assertSeats, lockCapacities } from '../capacity/seats.js';
 import { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
-import { FormVersion } from '../publishing/form-version.entity.js';
-import {
-  effectiveStatus,
-  isClosed,
-  voteQuestion,
-} from '../publishing/publishing.rules.js';
+import { voteQuestion } from '../publishing/publishing.rules.js';
 import { isTargeted } from '../publishing/targeted.js';
-import { FormReport } from '../reports/form-report.entity.js';
 import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { checkAnswers } from '../responses/responses.rules.js';
-import { ResponsesService } from '../responses/responses.service.js';
 import { User } from '../users/user.entity.js';
 import type { Vote } from './votes.schema.js';
+import { openResults } from '../publishing/public-results.js';
+import { openForm } from '../publishing/open-form.js';
+import { isDuplicateEntry } from '../config/db.js';
 
 const limitExceeded = () =>
   new ConflictException({
     code: 'VOTE_LIMIT_EXCEEDED',
     message: '이미 투표했습니다',
-  });
-
-const notPublic = () =>
-  new ForbiddenException({
-    code: 'RESULT_NOT_PUBLIC',
-    message: '공개된 결과가 아닙니다',
   });
 
 const notVoteForm = () =>
@@ -48,7 +34,6 @@ export class VotesService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
-    private readonly responses: ResponsesService,
   ) {}
 
   /**
@@ -69,7 +54,7 @@ export class VotesService {
           lock: { mode: 'pessimistic_write' },
         });
         await lockCapacities(tx, formId);
-        const { content, version } = await this.responses.open(tx, user, form);
+        const { content, version } = await openForm(tx, user, form);
         if (!form!.voteMode) throw notVoteForm();
         const mine = { formId, userId: user.id };
         if (await tx.existsBy(FormSubmission, mine)) throw limitExceeded();
@@ -95,31 +80,18 @@ export class VotesService {
         await tx.delete(FormDraft, mine);
       })
       .catch((error: unknown) => {
-        const { driverError } = error as { driverError?: { code?: string } };
-        throw driverError?.code === 'ER_DUP_ENTRY' ? limitExceeded() : error;
+        throw isDuplicateEntry(error) ? limitExceeded() : error;
       });
   }
 
   /** 마감 뒤에 폼 멤버, 투표한 사람, 응답 대상에게만. 폼이 없어도 같은 403이다 */
   result(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOneBy(Form, { id: formId });
-      const now = new Date();
-      if (
-        !form ||
-        !isClosed(effectiveStatus(form, now)) ||
-        (form.resultPublishAt && form.resultPublishAt > now) ||
-        !(await this.canSee(tx, user, formId)) ||
-        // 신고로 정지한 폼은 마감돼 있어도 공개하지 않는다
-        (await tx.existsBy(FormReport, { formId, status: 'SUSPENDED' }))
-      ) {
-        throw notPublic();
-      }
-      const versions = await tx.find(FormVersion, {
-        where: { formId },
-        order: { version: 'DESC' },
-      });
-      if (!versions.length) throw notPublic();
+      const { form, versions } = await openResults(
+        tx,
+        await tx.findOneBy(Form, { id: formId }),
+        () => this.canSee(tx, user, formId),
+      );
       if (!form.voteMode) throw notVoteForm();
       const { id } = voteQuestion(versions[0].content);
       // 다시 게시하며 지운 선택지의 표도 센다

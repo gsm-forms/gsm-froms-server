@@ -3,8 +3,9 @@ import { RESULT_VISIBILITIES } from '../forms/form.entity.js';
 import { pageQuery } from '../http/page.js';
 import { RECIPIENT_STATUSES } from '../reminders/reminder-recipient.entity.js';
 import { EXPORT_FORMATS } from './result-export.entity.js';
+import { idParam, uint } from '../http/id.js';
 
-const id = z.coerce.number().int().min(1).max(4294967295);
+const id = idParam;
 
 export const responseIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -57,7 +58,7 @@ export const createExportSchema = z.strictObject({
   filter: z
     .strictObject({
       keyword: z.string().trim().max(100).optional(),
-      questionId: z.number().int().min(1).max(4294967295).optional(),
+      questionId: uint.optional(),
     })
     .optional(),
 });

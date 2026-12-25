@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { runInNewContext } from 'node:vm';
 import { z } from 'zod';
 import { DEFAULT_MAX_FILES } from '../files/files.rules.js';
@@ -13,17 +17,30 @@ import type {
 type Question = VersionContent['questions'][number];
 type Rule = VersionContent['logic'][number];
 
+export const alreadySubmitted = () =>
+  new ConflictException({
+    code: 'ALREADY_SUBMITTED',
+    message: '이미 제출한 폼입니다',
+  });
+
 export const editNotAllowed = (message: string) =>
   new ForbiddenException({ code: 'EDIT_NOT_ALLOWED', message });
 
-export function assertEditable(
+/** 지금 제출을 고칠 수 없으면 그 사유, 고칠 수 있으면 null */
+export function editBlockReason(
   { allowEdit, editUntil }: Pick<Form, 'allowEdit' | 'editUntil'>,
   now: Date,
 ) {
-  if (!allowEdit) throw editNotAllowed('수정을 허용하지 않는 폼입니다');
-  if (editUntil && editUntil <= now) {
-    throw editNotAllowed('수정 기한이 지났습니다');
-  }
+  if (!allowEdit) return '수정을 허용하지 않는 폼입니다';
+  return editUntil && editUntil <= now ? '수정 기한이 지났습니다' : null;
+}
+
+export function assertEditable(
+  form: Pick<Form, 'allowEdit' | 'editUntil'>,
+  now: Date,
+) {
+  const reason = editBlockReason(form, now);
+  if (reason) throw editNotAllowed(reason);
 }
 
 /** 지금 답을 이력 끝에 붙인다 */

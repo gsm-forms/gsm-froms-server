@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { LOGIC_ACTIONS, LOGIC_OPERATORS } from './logic-rule.entity.js';
+import { uint } from '../http/id.js';
 
-const id = z.number().int().min(1).max(4294967295);
+const id = uint;
 const text = z.string().max(500);
 
 const rule = z.strictObject({

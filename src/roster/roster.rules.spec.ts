@@ -1,4 +1,4 @@
-import { escapeLike, RateLimiter, rosterStatus } from './roster.rules.js';
+import { RateLimiter, rosterStatus } from './roster.rules.js';
 
 describe('rosterStatus', () => {
   it.each([
@@ -9,12 +9,6 @@ describe('rosterStatus', () => {
     ['FAILED', false, 'FAILED'],
   ] as const)('%s, 성공 이력 %s → %s', (latest, ok, expected) => {
     expect(rosterStatus(latest, ok)).toBe(expected);
-  });
-});
-
-describe('escapeLike', () => {
-  it('와일드카드를 이스케이프한다', () => {
-    expect(escapeLike('a%b_c\\')).toBe('a\\%b\\_c\\\\');
   });
 });
 

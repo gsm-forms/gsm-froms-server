@@ -16,16 +16,17 @@ import {
   LessThan,
   Not,
 } from 'typeorm';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
+import { openForm } from '../publishing/open-form.js';
 import {
   alreadySubmitted,
-  ResponsesService,
-} from '../responses/responses.service.js';
+  editBlockReason,
+} from '../responses/responses.rules.js';
 import type { User } from '../users/user.entity.js';
 import { fileUrl, storageKey } from './file-url.js';
 import { StoredFile } from './file.entity.js';
@@ -39,6 +40,7 @@ import {
   notAllowed,
   tooLarge,
 } from './files.rules.js';
+import { lockForm } from '../forms/form-edit.js';
 
 export type Upload = { originalname: string; size: number; buffer: Buffer };
 
@@ -55,7 +57,6 @@ export class FilesService {
     private readonly dataSource: DataSource,
     private readonly disk: StorageDisk,
     private readonly access: FormAccess,
-    private readonly responses: ResponsesService,
   ) {}
 
   async uploadCover(user: User, formId: number, file: Upload | undefined) {
@@ -65,11 +66,7 @@ export class FilesService {
       throw notAllowed('표지는 JPEG·PNG·GIF·WebP 이미지만 올릴 수 있습니다');
     }
     const { id } = await this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      await lockForm(tx, formId);
       return this.reserve(tx, file, {
         formId,
         questionId: null,
@@ -95,13 +92,11 @@ export class FilesService {
           where: { id: formId },
           lock: { mode: 'pessimistic_write' },
         });
-        const { content } = await this.responses.open(tx, user, form);
+        const { content } = await openForm(tx, user, form);
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
           // 아직 수정할 수 있는 응답이면 바꿀 파일을 올릴 수 있다
-          const { allowEdit, editUntil } = form!;
           const editable =
-            allowEdit &&
-            !(editUntil && editUntil <= new Date()) &&
+            !editBlockReason(form!, new Date()) &&
             (await tx.existsBy(FormResponse, {
               formId,
               respondentId: user.id,

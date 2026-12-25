@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
+import { idParam } from '../http/id.js';
 
-export const notificationIdSchema = z.coerce
-  .number()
-  .int()
-  .min(1)
-  .max(4294967295);
+export const notificationIdSchema = idParam;
 
 export const listNotificationsSchema = z.object({
   unreadOnly: z.stringbool().default(false),

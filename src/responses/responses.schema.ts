@@ -1,16 +1,17 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
+import { uint } from '../http/id.js';
 
 const text = z.string().max(5000);
 const id = z.string().max(36);
 
 export const submitSchema = z.strictObject({
-  version: z.number().int().min(1).max(4294967295),
+  version: uint,
   // 값의 형식은 질문 유형마다 다르다. 유형별 검사는 responses.rules.ts
   answers: z
     .array(
       z.strictObject({
-        questionId: z.number().int().min(1).max(4294967295),
+        questionId: uint,
         value: z.union([
           text,
           z.number(),
