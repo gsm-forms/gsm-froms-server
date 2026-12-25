@@ -1,5 +1,5 @@
 import { checkLogic } from './logic.rules.js';
-import type { SaveLogic } from './logic.schema.js';
+import { type SaveLogic, saveLogicSchema } from './logic.schema.js';
 
 // 섹션 1(질문 1,2) → 섹션 2(질문 3)
 const questions = [
@@ -29,6 +29,19 @@ const code = (rules: SaveLogic['rules']) => {
 };
 
 describe('checkLogic', () => {
+  it('SUBMIT은 targetId 없이만 받는다', () => {
+    const parse = (r: object) =>
+      saveLogicSchema.safeParse({ rules: [rule(r)] });
+    expect(
+      parse({ action: 'SUBMIT', targetId: undefined }).data?.rules[0],
+    ).toMatchObject({
+      targetId: null,
+    });
+    expect(parse({ action: 'SUBMIT', targetId: 2 }).success).toBe(false);
+    expect(parse({ targetId: null }).success).toBe(false);
+    expect(code([rule({ action: 'SUBMIT', targetId: null })])).toBeNull();
+  });
+
   it('accepts forward rules', () => {
     expect(
       code([rule({}), rule({ id: 'b', action: 'GO_TO_SECTION', targetId: 2 })]),

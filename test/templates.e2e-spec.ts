@@ -81,7 +81,7 @@ describe('Templates (e2e)', () => {
   const detail = async (formId: number) =>
     (await call('get', `/forms/${formId}`).expect(200)).body.data;
 
-  /** 분기 두 종류(SHOW, GO_TO_SECTION)가 있는 폼 */
+  /** 분기 세 종류(SHOW, GO_TO_SECTION, SUBMIT)가 있는 폼 */
   const createForm = async () => {
     const { id } = (
       await call('post', '/forms').send({ title: '원본' }).expect(201)
@@ -126,6 +126,7 @@ describe('Templates (e2e)', () => {
             action: 'GO_TO_SECTION',
             targetId: sections[2],
           },
+          { ...rule, id: 'submit', action: 'SUBMIT' },
         ],
       })
       .expect(204);

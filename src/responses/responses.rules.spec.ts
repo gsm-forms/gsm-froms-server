@@ -101,6 +101,44 @@ describe('checkAnswers', () => {
     ]);
   });
 
+  it('SUBMIT이면 뒤 섹션을 모두 건너뛰고, 다른 섹션의 SUBMIT 규칙과는 따로 본다', () => {
+    const rule = {
+      operator: 'EQUALS' as const,
+      value: 'a',
+      action: 'SUBMIT' as const,
+      targetId: null,
+      combine: 'AND' as const,
+    };
+    const choice = { type: 'SINGLE_CHOICE' as const, options };
+    const form = content(
+      [
+        question(1, choice),
+        question(2),
+        question(3, { ...choice, sectionId: 2 }),
+        question(4, { sectionId: 3 }),
+      ],
+      [
+        { ...rule, id: 'r1', sourceQuestionId: 1 },
+        { ...rule, id: 'r2', sourceQuestionId: 3 },
+      ],
+    );
+    const answer = (first: string, third: string) => [
+      { questionId: 1, value: first },
+      { questionId: 2, value: 'x' },
+      { questionId: 3, value: third },
+    ];
+    // 1번에서 끝내도 같은 섹션의 2번은 남는다
+    expect(
+      checkAnswers(form, answer('a', 'b')).map((a) => a.questionId),
+    ).toEqual([1, 2]);
+    expect(
+      checkAnswers(form, answer('b', 'a')).map((a) => a.questionId),
+    ).toEqual([1, 2, 3]);
+    expect(failed(() => checkAnswers(form, answer('b', 'b')))).toEqual([
+      'answers.4',
+    ]);
+  });
+
   it.each<[Partial<Question>, unknown, unknown]>([
     [{ validation: { regex: '^\\d+$' } }, '12', 'ab'],
     [{ validation: { regex: '^(a+)+$' } }, 'aaa', `${'a'.repeat(40)}!`],

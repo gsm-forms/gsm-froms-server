@@ -144,9 +144,9 @@ function branchQuestions({ sections, questions, logic }: VersionContent) {
   const order = new Map(sections.map((s, i) => [s.id, i]));
   const byId = new Map(questions.map((q) => [q.id, q]));
   return logic.flatMap((r) => {
-    if (r.action === 'SHOW') return [r.sourceQuestionId, r.targetId];
+    if (r.action === 'SHOW') return [r.sourceQuestionId, r.targetId!];
     const from = order.get(byId.get(r.sourceQuestionId)!.sectionId)!;
-    const to = order.get(r.targetId)!;
+    const to = r.action === 'SUBMIT' ? Infinity : order.get(r.targetId!)!;
     const skippable = questions.filter((q) => {
       const at = order.get(q.sectionId)!;
       return from < at && at < to;

@@ -95,6 +95,7 @@ function matches({ operator, value }: Rule, answer: unknown): boolean {
  * 답에 따라 응답자에게 보이는 질문들.
  * - SHOW: 대상 질문은 조건이 참일 때만 보인다
  * - GO_TO_SECTION: 조건이 참이면 조건 질문의 섹션과 대상 섹션 사이를 건너뛴다
+ * - SUBMIT: 조건이 참이면 조건 질문의 섹션 뒤를 모두 건너뛴다. 대상이 없어 같은 섹션의 규칙끼리 잇는다
  * 같은 대상의 규칙들은 저장한 순서대로 각 규칙의 combine(AND/OR)으로 잇는다
  */
 export function visibleQuestions(
@@ -103,21 +104,30 @@ export function visibleQuestions(
 ): Question[] {
   const order = new Map(sections.map((s, i) => [s.id, i]));
   const byId = new Map(questions.map((q) => [q.id, q]));
-  const group = (action: Rule['action']) => {
+  const sectionOrder = (r: Rule) =>
+    order.get(byId.get(r.sourceQuestionId)!.sectionId)!;
+  const group = (action: Rule['action'], key: (r: Rule) => number) => {
     const map = new Map<number, Rule[]>();
     for (const r of logic.filter((r) => r.action === action)) {
-      map.set(r.targetId, [...(map.get(r.targetId) ?? []), r]);
+      map.set(key(r), [...(map.get(key(r)) ?? []), r]);
     }
     return map;
   };
-  const shows = group('SHOW');
-  const jumps = [...group('GO_TO_SECTION')].map(([target, rules]) => ({
-    rules,
-    to: order.get(target)!,
-    from: Math.max(
-      ...rules.map((r) => order.get(byId.get(r.sourceQuestionId)!.sectionId)!),
+  const shows = group('SHOW', (r) => r.targetId!);
+  const jumps = [
+    ...[...group('GO_TO_SECTION', (r) => r.targetId!)].map(
+      ([target, rules]) => ({
+        rules,
+        from: Math.max(...rules.map(sectionOrder)),
+        to: order.get(target)!,
+      }),
     ),
-  }));
+    ...[...group('SUBMIT', sectionOrder)].map(([from, rules]) => ({
+      rules,
+      from,
+      to: Infinity,
+    })),
+  ];
   const memo = new Map<number, boolean>();
   const visible = (q: Question): boolean => {
     const known = memo.get(q.id);
