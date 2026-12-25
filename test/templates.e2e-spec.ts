@@ -69,7 +69,7 @@ describe('Templates (e2e)', () => {
   });
 
   const call = (
-    method: 'get' | 'post' | 'put' | 'patch',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     user = 0,
   ) =>
@@ -287,6 +287,115 @@ describe('Templates (e2e)', () => {
         .expect(200);
       expect(res.body).toEqual(png);
     }
+  });
+
+  it('템플릿을 폼 편집 API처럼 고치고 지운다', async () => {
+    const source = await createForm();
+    const { templateId } = (
+      await call('post', `/forms/${source}/template`)
+        .send({ name: '고칠 템플릿' })
+        .expect(201)
+    ).body.data;
+    const base = `/templates/${templateId}`;
+    const read = () => call('get', base).expect(200);
+    const first = await read();
+    expect(first.headers.etag).toBe('"1"');
+    const { sections, questions } = first.body.data;
+    const [choice, text] = questions;
+
+    // 남의 템플릿은 404, If-Match는 428·409
+    await call('get', base, 1).expect(404);
+    await call('delete', base, 1).expect(404);
+    await call('patch', base).send({ name: 'x' }).expect(428);
+    await call('patch', base)
+      .set('If-Match', '"9"')
+      .send({ name: 'x' })
+      .expect(409);
+    const renamed = await call('patch', base)
+      .set('If-Match', '"1"')
+      .send({ name: '새 이름', description: '새 설명' })
+      .expect(200);
+    expect(renamed.body.data).toMatchObject({
+      name: '새 이름',
+      description: '새 설명',
+    });
+
+    // 섹션·질문 추가, 복제, 수정
+    const section = (
+      await call('post', `${base}/sections`)
+        .send({ title: '맨 앞', order: 0 })
+        .expect(201)
+    ).body.data.id;
+    const added = (
+      await call('post', `${base}/questions`)
+        .send({
+          sectionId: section,
+          type: 'SHORT_TEXT',
+          title: '추가',
+          order: 0,
+        })
+        .expect(201)
+    ).body.data.id;
+    const copied = (
+      await call('post', `${base}/questions/${added}/duplicate`).expect(201)
+    ).body.data.id;
+    const match = async () => (await read()).headers.etag;
+    await call('patch', `${base}/questions/${copied}`)
+      .set('If-Match', await match())
+      .send({ title: '고친 사본' })
+      .expect(200);
+
+    // 분기가 쓰는 질문은 못 지우고, 앞으로 되돌아가는 순서는 거절한다
+    const used = await call('delete', `${base}/questions/${choice.id}`)
+      .set('If-Match', await match())
+      .expect(409);
+    expect(used.body.error.code).toBe('REFERENCED_BY_LOGIC');
+    const back = await call('patch', `${base}/sections/${sections[2].id}`)
+      .set('If-Match', await match())
+      .send({ order: 0 })
+      .expect(400);
+    expect(back.body.error.code).toBe('LOGIC_CYCLE');
+
+    await call('put', `${base}/logic`)
+      .set('If-Match', await match())
+      .send({ rules: [] })
+      .expect(204);
+    await call('put', `${base}/questions/order`)
+      .set('If-Match', await match())
+      .send({
+        items: (await read()).body.data.questions.map(
+          (q: { id: number }, i: number) => ({
+            questionId: q.id,
+            sectionId: q.id === text.id ? section : sections[0].id,
+            order: i,
+          }),
+        ),
+      })
+      .expect(204);
+    await call('delete', `${base}/questions/${added}`)
+      .set('If-Match', await match())
+      .expect(204);
+    await call('delete', `${base}/sections/${sections[1].id}`)
+      .set('If-Match', await match())
+      .expect(204);
+
+    // 고친 내용으로 폼이 만들어진다
+    const made = (
+      await call('post', `${base}/forms`).send({ title: '새 폼' }).expect(201)
+    ).body.data;
+    formIds.push(made.id);
+    const form = await detail(made.id);
+    expect(form.description).toBe('새 설명');
+    expect(form.sections.map((s: { order: number }) => s.order)).toEqual([
+      0, 1, 2,
+    ]);
+    expect(form.questions.map((q: { title: string }) => q.title)).toEqual(
+      (await read()).body.data.questions.map((q: { title: string }) => q.title),
+    );
+    expect(form.logic).toEqual([]);
+
+    await call('delete', base).expect(204);
+    await call('get', base).expect(404);
   });
 
   it('테스트 제출은 검증만 하고 저장하지 않는다', async () => {

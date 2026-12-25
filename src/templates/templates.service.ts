@@ -52,7 +52,7 @@ export class TemplatesService {
     return this.dataSource.transaction(async (tx) => {
       const { content } = await this.read(tx, formId);
       // 파일 행이 없어 정리 작업이 지우지 않는다. 원본 폼이 지워져도 남는다
-      // shortcut: 템플릿 삭제 기능이 생기면 이 사본도 함께 지운다
+      // 템플릿을 지울 때 함께 지운다 (TemplateEditorService)
       const cover = content.cover && (await this.copyCover(content.cover));
       const { id } = await tx.save(Template, {
         ownerId: user.id,

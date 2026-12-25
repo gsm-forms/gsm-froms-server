@@ -28,6 +28,13 @@ export function requireIfMatch(
   );
 }
 
+export const revisionConflict = (details?: object) =>
+  new ConflictException({
+    code: 'REVISION_CONFLICT',
+    message: '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
+    details,
+  });
+
 /** 어긋나면 누가 언제 고쳤는지 담아 409. 편집자가 아닌 변경(예약 작업 등)이면 updatedBy는 null */
 export async function assertRevision(
   tx: EntityManager,
@@ -38,12 +45,8 @@ export async function assertRevision(
   const editor = form.updatedById
     ? await tx.findOneBy(User, { id: form.updatedById })
     : null;
-  throw new ConflictException({
-    code: 'REVISION_CONFLICT',
-    message: '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
-    details: {
-      updatedBy: editor && { id: editor.id, name: editor.name },
-      updatedAt: form.updatedAt,
-    },
+  throw revisionConflict({
+    updatedBy: editor && { id: editor.id, name: editor.name },
+    updatedAt: form.updatedAt,
   });
 }

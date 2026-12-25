@@ -4,7 +4,8 @@ import type { FormAccess } from '../forms/form-access.service.js';
 import { LogicRule } from '../logic/logic-rule.entity.js';
 import { FormSection } from './form-section.entity.js';
 import { Question } from './question.entity.js';
-import { QuestionsService, compact } from './questions.service.js';
+import { compact } from './questions.rules.js';
+import { QuestionsService } from './questions.service.js';
 
 const user = { id: 1 } as User;
 const q = (id: number, sectionId: number, position: number) =>

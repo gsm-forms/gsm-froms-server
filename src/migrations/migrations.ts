@@ -28,6 +28,7 @@ import { ReminderSentAt1798800000000 } from './1798800000000-ReminderSentAt.js';
 import { FormKind1798900000000 } from './1798900000000-FormKind.js';
 import { FormUpdatedBy1799000000000 } from './1799000000000-FormUpdatedBy.js';
 import { LogicSubmit1799100000000 } from './1799100000000-LogicSubmit.js';
+import { TemplateRevision1799200000000 } from './1799200000000-TemplateRevision.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
 export const migrations = [
@@ -61,4 +62,5 @@ export const migrations = [
   FormKind1798900000000,
   FormUpdatedBy1799000000000,
   LogicSubmit1799100000000,
+  TemplateRevision1799200000000,
 ];
