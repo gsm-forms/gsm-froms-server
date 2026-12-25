@@ -10,7 +10,8 @@ import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { checkAnswers } from '../responses/responses.rules.js';
-import { User } from '../users/user.entity.js';
+import { lockForSubmission } from '../responses/submission-lock.js';
+import type { User } from '../users/user.entity.js';
 import type { Vote } from './votes.schema.js';
 import { openResults } from '../publishing/public-results.js';
 import { openForm } from '../publishing/open-form.js';
@@ -42,16 +43,7 @@ export class VotesService {
   async vote(user: User, formId: number, { optionIds }: Vote) {
     await this.dataSource
       .transaction(async (tx) => {
-        // 잠금 순서는 응답 제출(ResponsesService)과 같아야 한다
-        const form = await tx.findOne(Form, {
-          where: { id: formId },
-          lock: { mode: 'pessimistic_read' },
-        });
-        await tx.findOne(User, {
-          select: { id: true },
-          where: { id: user.id },
-          lock: { mode: 'pessimistic_write' },
-        });
+        const form = await lockForSubmission(tx, user, formId);
         const { content, version } = await openForm(tx, user, form);
         if (!form!.voteMode) throw notVoteForm();
         const mine = { formId, userId: user.id };

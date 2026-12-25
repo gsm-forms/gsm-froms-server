@@ -92,6 +92,25 @@ function matches({ operator, value }: Rule, answer: unknown): boolean {
 }
 
 /**
+ * 질문의 섹션 순서(sectionAt)와, GO_TO_SECTION·SUBMIT 규칙이 건너뛰게 하는 구간(양 끝 섹션은 빼고).
+ * 응답 화면(visibleQuestions)과 통계 숨김(results.rules)이 같은 기준을 쓴다
+ */
+export function skipRanges({ sections, questions }: VersionContent) {
+  const order = new Map(sections.map((s, i) => [s.id, i]));
+  const at = new Map(questions.map((q) => [q.id, order.get(q.sectionId)!]));
+  const sectionAt = (questionId: number) => at.get(questionId)!;
+  return {
+    sectionAt,
+    rangeOf: (r: Rule) => ({
+      from: sectionAt(r.sourceQuestionId),
+      to: r.action === 'SUBMIT' ? Infinity : order.get(r.targetId!)!,
+    }),
+    isBetween: (questionId: number, range: { from: number; to: number }) =>
+      range.from < sectionAt(questionId) && sectionAt(questionId) < range.to,
+  };
+}
+
+/**
  * 답에 따라 응답자에게 보이는 질문들.
  * - SHOW: 대상 질문은 조건이 참일 때만 보인다
  * - GO_TO_SECTION: 조건이 참이면 조건 질문의 섹션과 대상 섹션 사이를 건너뛴다
@@ -99,13 +118,12 @@ function matches({ operator, value }: Rule, answer: unknown): boolean {
  * 같은 대상의 규칙들은 저장한 순서대로 각 규칙의 combine(AND/OR)으로 잇는다
  */
 export function visibleQuestions(
-  { sections, questions, logic }: VersionContent,
+  content: VersionContent,
   answers: ReadonlyMap<number, unknown>,
 ): Question[] {
-  const order = new Map(sections.map((s, i) => [s.id, i]));
+  const { questions, logic } = content;
+  const { sectionAt, rangeOf, isBetween } = skipRanges(content);
   const byId = new Map(questions.map((q) => [q.id, q]));
-  const sectionOrder = (r: Rule) =>
-    order.get(byId.get(r.sourceQuestionId)!.sectionId)!;
   const group = (action: Rule['action'], key: (r: Rule) => number) => {
     const map = new Map<number, Rule[]>();
     for (const r of logic.filter((r) => r.action === action)) {
@@ -115,28 +133,20 @@ export function visibleQuestions(
   };
   const shows = group('SHOW', (r) => r.targetId!);
   const jumps = [
-    ...[...group('GO_TO_SECTION', (r) => r.targetId!)].map(
-      ([target, rules]) => ({
-        rules,
-        from: Math.max(...rules.map(sectionOrder)),
-        to: order.get(target)!,
-      }),
-    ),
-    ...[...group('SUBMIT', sectionOrder)].map(([from, rules]) => ({
-      rules,
-      from,
-      to: Infinity,
-    })),
-  ];
+    ...group('GO_TO_SECTION', (r) => r.targetId!).values(),
+    ...group('SUBMIT', (r) => sectionAt(r.sourceQuestionId)).values(),
+  ].map((rules) => ({
+    rules,
+    // 한 묶음은 끝이 같다. 시작은 조건 질문 중 가장 뒤 섹션이다
+    from: Math.max(...rules.map((r) => rangeOf(r).from)),
+    to: rangeOf(rules[0]).to,
+  }));
   const memo = new Map<number, boolean>();
   const visible = (q: Question): boolean => {
     const known = memo.get(q.id);
     if (known !== undefined) return known;
     memo.set(q.id, false); // 서로 물리는 조건은 숨김으로 본다
-    const at = order.get(q.sectionId)!;
-    const skipped = jumps.some(
-      (j) => j.from < at && at < j.to && holds(j.rules),
-    );
+    const skipped = jumps.some((j) => isBetween(q.id, j) && holds(j.rules));
     const rules = shows.get(q.id);
     const result = !skipped && (!rules || holds(rules));
     memo.set(q.id, result);

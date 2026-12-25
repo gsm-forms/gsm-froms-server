@@ -17,7 +17,7 @@ import { FormReport } from './../src/reports/form-report.entity.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
 import { ResultExport } from './../src/results/result-export.entity.js';
-import { ResultsService } from './../src/results/results.service.js';
+import { ExportsService } from './../src/results/exports.service.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
@@ -619,7 +619,7 @@ describe('Results (e2e)', () => {
 
       const exports = db.getRepository(ResultExport);
       await exports.update(exportId, { expiresAt: new Date(0) });
-      await app.get(ResultsService).clearExpiredSnapshots();
+      await app.get(ExportsService).clearExpiredSnapshots();
       const cleared = { id: exportId, snapshot: IsNull() };
       expect(await exports.existsBy(cleared)).toBe(true);
       // 저장본이 없으면(이 열이 생기기 전의 요청) 만료 전이어도 410

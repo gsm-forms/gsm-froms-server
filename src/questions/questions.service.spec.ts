@@ -1,6 +1,7 @@
 import type { DataSource, EntityManager } from 'typeorm';
 import type { User } from '../users/user.entity.js';
 import type { FormAccess } from '../forms/form-access.service.js';
+import { FormEditor } from '../forms/form-editor.service.js';
 import { LogicRule } from '../logic/logic-rule.entity.js';
 import { FormSection } from './form-section.entity.js';
 import { Question } from './question.entity.js';
@@ -42,10 +43,12 @@ function setup(
     requireIn: vi.fn().mockResolvedValue('OWNER'),
   };
   const service = new QuestionsService(
-    {
-      transaction: (fn: (t: EntityManager) => unknown) => fn(tx),
-    } as unknown as DataSource,
-    access as unknown as FormAccess,
+    new FormEditor(
+      {
+        transaction: (fn: (t: EntityManager) => unknown) => fn(tx),
+      } as unknown as DataSource,
+      access as unknown as FormAccess,
+    ),
   );
   return { findOne, save, update, access, service, tx };
 }
@@ -60,7 +63,7 @@ const codeOf = async (p: Promise<unknown>) => {
   return null;
 };
 
-describe('QuestionsService.edit rules', () => {
+describe('FormEditor.edit rules', () => {
   const items = [{ questionId: 1, sectionId: 10, order: 0 }];
 
   it('asks for If-Match (428) only after the role check', async () => {

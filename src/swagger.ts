@@ -9,7 +9,6 @@ import { SUMMARIES } from './swagger.summaries.js';
 
 // 로그인 없이 호출하는 라우트 (@Public). 실제와 다르면 test/app.e2e-spec.ts가 실패한다
 const PUBLIC = new Set([
-  'GET /api/v1',
   'GET /api/v1/health',
   'GET /api/v1/auth/login',
   'GET /api/v1/auth/callback',

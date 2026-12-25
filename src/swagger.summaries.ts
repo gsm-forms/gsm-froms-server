@@ -1,6 +1,5 @@
 // 키: `METHOD 경로`. 라우트를 추가하면 여기에도 적는다 (test/app.e2e-spec.ts가 빠진 것을 잡는다).
 export const SUMMARIES: Record<string, string> = {
-  'GET /api/v1': '서버 동작 확인 (Hello World)',
   'GET /api/v1/health': '헬스체크 (DB 연결 확인)',
 
   'GET /api/v1/auth/login': 'DataGSM 로그인 시작 (OAuth 동의 화면으로 이동)',

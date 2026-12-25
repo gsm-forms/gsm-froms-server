@@ -1,10 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { VersionContent } from '../publishing/form-version.entity.js';
+import type {
+  FormVersion,
+  VersionContent,
+} from '../publishing/form-version.entity.js';
+import type { CanceledResponse } from '../responses/canceled-response.entity.js';
 import type {
   Answer,
   FormResponse,
 } from '../responses/form-response.entity.js';
-import { visibleQuestions } from '../responses/responses.rules.js';
+import { skipRanges, visibleQuestions } from '../responses/responses.rules.js';
 
 export const MIN_GROUP = 5;
 
@@ -37,6 +41,32 @@ export function matchesSearch(
   const needle = keyword.toLowerCase();
   return texts.some((t) => t.toLowerCase().includes(needle));
 }
+
+/** 검색에 맞는 응답만. 이름·학번은 실명 폼에서만 찾는다 */
+export const search = (
+  versions: FormVersion[],
+  responses: FormResponse[],
+  filter: { keyword?: string; questionId?: number },
+  named: boolean,
+) => {
+  const contents = new Map(versions.map((v) => [v.version, v.content]));
+  return responses.filter((r) =>
+    matchesSearch(
+      contents.get(r.version)!,
+      r.answers,
+      filter,
+      named && r.respondent
+        ? [r.respondent.name ?? '', String(r.respondent.studentNumber)]
+        : [],
+    ),
+  );
+};
+
+// DB에서 정렬하면 답(JSON)까지 sort_buffer에 올라 큰 응답에서 'Out of sort memory'가 난다
+type Sortable = Pick<CanceledResponse, 'id' | 'submittedAt'>;
+export const bySubmitted = (a: Sortable, b: Sortable) =>
+  a.submittedAt!.getTime() - b.submittedAt!.getTime();
+export const byId = (a: Sortable, b: Sortable) => a.id.localeCompare(b.id);
 
 /**
  * 5명 미만인 칸을 고른다. exclusive(한 사람이 한 칸만 고름)면 전체에서 빼서 알아낼 수 없게
@@ -140,17 +170,12 @@ function distribution(q: Question, values: Answer['value'][]) {
 }
 
 /** 분기 조건이 되거나, 분기에 따라 보이거나 건너뛰는 문항 */
-function branchQuestions({ sections, questions, logic }: VersionContent) {
-  const order = new Map(sections.map((s, i) => [s.id, i]));
-  const byId = new Map(questions.map((q) => [q.id, q]));
-  return logic.flatMap((r) => {
+function branchQuestions(content: VersionContent) {
+  const { rangeOf, isBetween } = skipRanges(content);
+  return content.logic.flatMap((r) => {
     if (r.action === 'SHOW') return [r.sourceQuestionId, r.targetId!];
-    const from = order.get(byId.get(r.sourceQuestionId)!.sectionId)!;
-    const to = r.action === 'SUBMIT' ? Infinity : order.get(r.targetId!)!;
-    const skippable = questions.filter((q) => {
-      const at = order.get(q.sectionId)!;
-      return from < at && at < to;
-    });
+    const range = rangeOf(r);
+    const skippable = content.questions.filter((q) => isBetween(q.id, range));
     return [r.sourceQuestionId, ...skippable.map((q) => q.id)];
   });
 }

@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { QuestionsModule } from '../questions/questions.module.js';
+import { FormsModule } from '../forms/forms.module.js';
 import { LogicController } from './logic.controller.js';
 import { LogicService } from './logic.service.js';
 
 @Module({
-  imports: [QuestionsModule],
+  imports: [FormsModule],
   controllers: [LogicController],
   providers: [LogicService],
 })

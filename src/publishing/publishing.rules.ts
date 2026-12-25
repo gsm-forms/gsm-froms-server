@@ -56,6 +56,10 @@ export function effectiveStatus(
   return status;
 }
 
+/** effectiveStatus가 PUBLISHED인 폼(f)을 고르는 SQL. 함께 고친다 */
+export const PUBLISHED_SQL =
+  "((f.status = 'PUBLISHED' OR (f.status = 'SCHEDULED' AND f.openAt <= :now)) AND (f.closeAt IS NULL OR f.closeAt > :now))";
+
 export const isClosed = (status: FormStatus) =>
   status === 'CLOSED' || status === 'ARCHIVED';
 

@@ -349,7 +349,7 @@ export class PublishingService {
     );
   }
 
-  /** 폼 행을 잠그고 실행한다. 질문 편집(QuestionsService.edit)과 같은 잠금이라 게시 중에 내용이 바뀌지 않는다 */
+  /** 폼 행을 잠그고 실행한다. 폼 편집(FormEditor)과 같은 잠금이라 게시 중에 내용이 바뀌지 않는다 */
   private locked<T>(
     formId: number,
     fn: (tx: EntityManager, form: Form) => Promise<T>,

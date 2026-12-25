@@ -5,10 +5,6 @@ import { DataSource } from 'typeorm';
 export class AppService {
   constructor(private readonly dataSource: DataSource) {}
 
-  getHello(): string {
-    return 'Hello World!';
-  }
-
   async health(): Promise<{ status: 'ok' }> {
     try {
       await this.dataSource.query('SELECT 1');
