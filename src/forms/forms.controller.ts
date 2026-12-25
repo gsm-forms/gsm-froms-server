@@ -18,6 +18,8 @@ import {
   formIdSchema,
   listFormsSchema,
   type ListForms,
+  listListedSchema,
+  type ListListed,
   updateFormSchema,
   type UpdateForm,
 } from './forms.schema.js';
@@ -33,6 +35,15 @@ export class FormsController {
     @Query({ schema: listFormsSchema }) query: ListForms,
   ) {
     return this.forms.list(user, query);
+  }
+
+  // :formId보다 먼저 선언해야 "listed"가 id로 해석되지 않는다
+  @Get('listed')
+  listListed(
+    @CurrentUser() user: User,
+    @Query({ schema: listListedSchema }) query: ListListed,
+  ) {
+    return this.forms.listListed(user, query);
   }
 
   @Get(':formId')
