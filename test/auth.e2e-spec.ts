@@ -155,6 +155,8 @@ describe('Auth (e2e)', () => {
     };
   }
 
+  const failed = (code: string) =>
+    new URL(`/login?error=${code}`, process.env.FRONTEND_URL).href;
   const callback = (
     login: { cookie: string; state: string },
     query: Record<string, string> = { code: 'code', state: login.state },
@@ -195,8 +197,8 @@ describe('Auth (e2e)', () => {
     ).toBe('refresh-secret');
 
     // 같은 콜백은 한 번만
-    const replay = await callback(login).expect(400);
-    expect(replay.body.error.code).toBe('STATE_MISMATCH');
+    const replay = await callback(login).expect(302);
+    expect(replay.headers.location).toBe(failed('STATE_MISMATCH'));
 
     // CSRF 쿠키를 잃으면 로그인한 다음 요청에서 다시 받는다
     const probe = await request(app.getHttpServer())
@@ -246,8 +248,8 @@ describe('Auth (e2e)', () => {
 
   it('다른 브라우저(트랜잭션 쿠키 없음)의 콜백은 400', async () => {
     const login = await startLogin();
-    const res = await callback({ ...login, cookie: 'x=1' }).expect(400);
-    expect(res.body.error.code).toBe('STATE_MISMATCH');
+    const res = await callback({ ...login, cookie: 'x=1' }).expect(302);
+    expect(res.headers.location).toBe(failed('STATE_MISMATCH'));
   });
 
   it('DataGSM이 돌려보낸 오류(동의 거부)는 401', async () => {
@@ -255,8 +257,8 @@ describe('Auth (e2e)', () => {
     const res = await callback(login, {
       error: 'access_denied',
       state: login.state,
-    }).expect(401);
-    expect(res.body.error.code).toBe('OAUTH_FAILED');
+    }).expect(302);
+    expect(res.headers.location).toBe(failed('OAUTH_FAILED'));
   });
 
   it('code 없는 콜백은 400 VALIDATION_FAILED', async () => {
@@ -266,18 +268,17 @@ describe('Auth (e2e)', () => {
   });
 
   it.each([
-    ['nonce 불일치', () => (fake.nonce = 'other'), 401, 'OAUTH_FAILED'],
-    ['userinfo sub 불일치', () => (fake.sub = 'x'), 401, 'OAUTH_FAILED'],
-    ['코드 거부', () => (fake.tokenStatus = 400), 401, 'OAUTH_FAILED'],
-    ['호출 한도', () => (fake.tokenStatus = 429), 429, 'RATE_LIMITED'],
-    ['DataGSM 장애', () => (fake.tokenStatus = 503), 502, 'UPSTREAM_ERROR'],
-  ])('콜백 실패: %s', async (_, breakIt, status, code) => {
+    ['nonce 불일치', () => (fake.nonce = 'other'), 'OAUTH_FAILED'],
+    ['userinfo sub 불일치', () => (fake.sub = 'x'), 'OAUTH_FAILED'],
+    ['코드 거부', () => (fake.tokenStatus = 400), 'OAUTH_FAILED'],
+    ['호출 한도', () => (fake.tokenStatus = 429), 'RATE_LIMITED'],
+    ['DataGSM 장애', () => (fake.tokenStatus = 503), 'UPSTREAM_ERROR'],
+  ])('콜백 실패: %s', async (_, breakIt, code) => {
     const login = await startLogin();
     breakIt();
-    const res = await callback(login).expect(status);
-    expect(res.body.error.code).toBe(code);
+    const res = await callback(login).expect(302);
+    expect(res.headers.location).toBe(failed(code));
     expect(cookiesOf(res).join()).not.toContain('__Host-sid=');
-    if (status === 429) expect(res.headers['retry-after']).toBe('30');
   });
 
   describe('oidc_states 저장소 계약', () => {

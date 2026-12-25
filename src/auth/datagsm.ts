@@ -16,8 +16,41 @@ const urlOf = (input: Parameters<typeof fetch>[0]) =>
 // 패키지가 DataGSM 응답의 상태 코드·헤더를 버리므로, 요청 단위로 429를 기록해 둔다
 const upstream = new AsyncLocalStorage<{ retryAfter?: string | null }>();
 
+// 연결 단계에서 실패해 요청이 상대에게 가지 않은 경우. AggregateError는 여러 주소에 모두 연결하지 못한 것
+const CONNECT_FAILURES = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+]);
+const neverSent = (error: unknown) => {
+  const { cause } = error as { cause?: { code?: string } };
+  return (
+    cause instanceof AggregateError || CONNECT_FAILURES.has(cause?.code ?? '')
+  );
+};
+
+// 조회(GET)는 두 번까지 다시 보낸다. 토큰 교환(POST)은 인증 코드가 한 번용이라 요청이 가지 않았을 때만 한 번 더 보낸다.
+// 패키지의 signal(10초)은 쓰지 않는다. 재시도가 함께 끊기고, 연결 시간 초과(10초)보다 먼저 끊어 요청이 갔는지 알 수 없다
+async function fetchWithRetry(...[input, init]: Parameters<typeof fetch>) {
+  const isGet = !init?.method || init.method === 'GET';
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(input, {
+        ...init,
+        signal: AbortSignal.timeout(isGet ? 4_000 : 15_000),
+      });
+    } catch (error) {
+      const last = attempt === (isGet ? 3 : 2);
+      if (last || !(isGet || neverSent(error))) throw error;
+    }
+  }
+}
+
 export const dataGsmFetch: typeof fetch = async (input, init) => {
-  const response = await fetch(input, init);
+  const response = await fetchWithRetry(input, init);
   const store = upstream.getStore();
   if (response.status === 429 && store) {
     store.retryAfter = response.headers.get('retry-after');
