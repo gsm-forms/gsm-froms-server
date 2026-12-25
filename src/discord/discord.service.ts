@@ -1,5 +1,7 @@
+import { OidcService } from '@nestjs/authentication';
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -12,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Repository } from 'typeorm';
+import { type CallbackQuery, withRateLimit } from '../auth/datagsm.js';
 import { OidcState } from '../auth/oidc-state.entity.js';
 import type { Env } from '../config/env.schema.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -25,6 +28,25 @@ const upstreamError = (message = 'Discord 서버 참여를 확인하지 못했�
 
 export type DmResult =
   'SENT' | 'DM_BLOCKED' | 'SEND_FAILED' | { retryAfter: number };
+
+// 패키지의 400은 state 불일치, 401은 토큰 교환 실패·세션 변경이다. 401을 그대로 내면 로그아웃으로 보인다
+function toCallbackError(error: unknown): unknown {
+  if (!(error instanceof HttpException)) return error;
+  switch (error.getStatus()) {
+    case 400:
+      return new BadRequestException({
+        code: 'STATE_MISMATCH',
+        message: '연동 요청이 없거나 만료되었습니다',
+      });
+    case 401:
+      return new BadRequestException({
+        code: 'OAUTH_FAILED',
+        message: '디스코드 연동이 완료되지 않았어요. 다시 시도해 주세요',
+      });
+    default:
+      return error;
+  }
+}
 
 @Injectable()
 export class DiscordService {
@@ -40,6 +62,7 @@ export class DiscordService {
     private readonly locks: Locks,
     private readonly config: ConfigService<Env, true>,
     private readonly notifications: NotificationsService,
+    private readonly oidc: OidcService,
   ) {}
 
   /** 연동을 시작할 수 있는지 확인한다 */
@@ -63,6 +86,31 @@ export class DiscordService {
       this.logger.error(`Discord 설정 누락: ${missing.join(', ')}`);
       throw upstreamError('Discord 연동이 설정되지 않았습니다');
     }
+  }
+
+  /** Discord 승인 화면 주소 */
+  async startLink(user: User): Promise<string> {
+    this.assertCanLink(user);
+    // state가 저장되기 전에 해제가 끼어들면 그 state가 살아남는다
+    const { url } = await this.exclusively(user.id, () =>
+      this.oidc.start(DISCORD_PROVIDER, { link: true }),
+    );
+    return url;
+  }
+
+  /** 승인하고 돌아온 요청으로 연동을 끝낸다. 저장은 인증 패키지가 link()를 불러서 한다 */
+  async finishLink(
+    user: User,
+    query: Exclude<CallbackQuery, { error: string }>,
+  ): Promise<void> {
+    // 승인하는 사이에 졸업·탈퇴가 반영됐을 수 있다
+    this.assertCanLink(user);
+    const finish = () =>
+      this.oidc.finish(DISCORD_PROVIDER, query).catch((error) => {
+        throw toCallbackError(error);
+      });
+    // state를 쓰기 전에 잠가야 그 사이의 해제가 연동을 막는다
+    await this.exclusively(user.id, () => withRateLimit(finish, 'Discord'));
   }
 
   /** OAuth로 확인한 Discord ID를 저장한다. 같은 계정의 이전 연동은 바꾼다 */
