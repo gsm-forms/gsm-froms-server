@@ -501,6 +501,15 @@ describe('Responses (e2e)', () => {
     expect(late.body.error.code).toBe('RESPONSE_CANCELED');
     await submit(formId, randomUUID(), body).expect(201);
     await status(formId, { action: 'CLOSE' }).expect(200);
+    // 마감 예정이 없어도 손으로 마감한 시각이 보인다
+    const after = await call('get', '/responses/me?size=100').expect(200);
+    expect(after.body.data).toContainEqual(
+      expect.objectContaining({
+        formId,
+        status: 'CLOSED',
+        closeAt: expect.any(String),
+      }),
+    );
     await call('put', path).send({ answers }).expect(410);
     await call('delete', path).expect(410);
     const closed = await call('get', path).expect(200);

@@ -146,7 +146,8 @@ describe('Capacity (e2e)', () => {
   it('대기열을 끄면 동시에 제출해도 정원을 넘지 않는다', async () => {
     const { optionId, submit, setCapacity, view } = await publish();
     await setCapacity({ capacity: 5, waitlist: false }, 1).expect(404);
-    await setCapacity({ capacity: 5, waitlist: false }).expect(200);
+    const set = await setCapacity({ capacity: 5, waitlist: false }).expect(200);
+    expect(set.body.data).toMatchObject({ capacity: 5, waitlist: false });
     const results = await Promise.all(
       IDS.slice(1).map((_, i) => submit(i + 1)),
     );
@@ -155,7 +156,13 @@ describe('Capacity (e2e)', () => {
       results.filter((r) => r.body.error?.code === 'NO_CAPACITY'),
     ).toHaveLength(95);
     expect(await view(1)).toEqual([
-      expect.objectContaining({ optionId, capacity: 5, taken: 5, waiting: 0 }),
+      expect.objectContaining({
+        optionId,
+        capacity: 5,
+        waitlist: false,
+        taken: 5,
+        waiting: 0,
+      }),
     ]);
   }, 60_000);
 
@@ -165,7 +172,11 @@ describe('Capacity (e2e)', () => {
     const results = await Promise.all(
       IDS.slice(1).map((_, i) => submit(i + 1).expect(201)),
     );
-    expect((await view())[0]).toMatchObject({ taken: 5, waiting: 95 });
+    expect((await view())[0]).toMatchObject({
+      waitlist: true,
+      taken: 5,
+      waiting: 95,
+    });
     const numbers = results
       .map((r) => r.body.data.seats[0].waitingNumber as number | null)
       .filter((n) => n !== null)

@@ -72,6 +72,10 @@ describe('App (e2e)', () => {
       }
     }
     expect(missing).toEqual([]);
+    expect(res.body.servers.map((s: { url: string }) => s.url)).toEqual([
+      '/',
+      new URL(process.env.FRONTEND_URL!).origin,
+    ]);
     expect(Object.keys(res.body.components.securitySchemes)).toEqual([
       'session',
       'csrf',
