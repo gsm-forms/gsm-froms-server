@@ -320,10 +320,16 @@ describe('Results (e2e)', () => {
 
     const hidden = await guest().expect(403);
     expect(hidden.body.error.code).toBe('RESULT_NOT_PUBLIC');
+    // 비공개면 제목도 알려주지 않는다
+    expect(hidden.body.error.details).toBeUndefined();
     expect((await setVisibility(formId, { visibility: 'PUBLIC' })).status).toBe(
       200,
     );
-    await guest().expect(403); // 응답을 받는 중
+    const early = await guest().expect(403); // 응답을 받는 중
+    expect(early.body.error.details).toEqual({
+      title: '게시 폼',
+      publicAt: null,
+    });
     await status(formId, { action: 'CLOSE' }).expect(200);
     // 게시하지 않은 제목은 나가지 않는다
     await db.getRepository(Form).update(formId, { title: '고치는 중' });
@@ -373,7 +379,19 @@ describe('Results (e2e)', () => {
       visibility: 'PUBLIC',
       publishAt,
     });
-    await call('get', `/forms/${formId}/results/public`).expect(403);
+    const waiting = await call('get', `/forms/${formId}/results/public`).expect(
+      403,
+    );
+    expect(waiting.body.error.details).toMatchObject({ publicAt: publishAt });
+    // 마감 전이어도 공개 예약이 더 늦으면 그 시각이다
+    const forms = db.getRepository(Form);
+    const closeAt = new Date(Date.now() + 3_600_000);
+    await forms.update(formId, { status: 'PUBLISHED', closeAt });
+    const open = await call('get', `/forms/${formId}/results/public`).expect(
+      403,
+    );
+    expect(open.body.error.details.publicAt).toBe(publishAt);
+    await forms.update(formId, { status: 'CLOSED', closeAt: null });
     await set({ visibility: 'PUBLIC', publishAt: null });
     await call('get', `/forms/${formId}/results/public`).expect(200);
 

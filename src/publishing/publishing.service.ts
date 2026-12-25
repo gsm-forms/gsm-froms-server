@@ -28,6 +28,7 @@ import { FormAudience } from './form-audience.entity.js';
 import { FormVersion, type VersionContent } from './form-version.entity.js';
 import {
   assertAnonymityKept,
+  closedTime,
   checkPeriod,
   effectiveStatus,
   invalidPeriod,
@@ -82,6 +83,9 @@ export class PublishingService {
       }
       await tx.update(Form, formId, {
         ...next,
+        ...(next.status === 'CLOSED' && { closedAt: now }),
+        // 예정 시각이 지나 마감됐지만 아직 저장 전인 폼을 보관하는 경우
+        ...(next.status === 'ARCHIVED' && { closedAt: closedTime(form) }),
         updatedById: user.id,
         revision: () => 'revision + 1',
       });
@@ -155,7 +159,10 @@ export class PublishingService {
       const closed = effectiveStatus(form, now) === 'CLOSED';
       await tx.update(Form, formId, {
         ...dto,
-        ...(closed && { status: 'CLOSED' as const }),
+        ...(closed && {
+          status: 'CLOSED' as const,
+          closedAt: closedTime(form),
+        }),
         updatedById: user.id,
         revision: () => 'revision + 1',
       });
@@ -285,7 +292,7 @@ export class PublishingService {
         status: In(['SCHEDULED', 'PUBLISHED', 'PAUSED']),
         closeAt: LessThanOrEqual(now),
       },
-      { status: 'CLOSED', ...bump },
+      { status: 'CLOSED', closedAt: () => 'closeAt', ...bump },
     );
     await forms.update(
       { status: 'SCHEDULED', openAt: LessThanOrEqual(now) },

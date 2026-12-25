@@ -52,9 +52,20 @@ export function effectiveStatus(
 export const isClosed = (status: FormStatus) =>
   status === 'CLOSED' || status === 'ARCHIVED';
 
-export const formClosed = () =>
+/**
+ * 마감된 폼이 실제로 마감한 시각. 저장한 상태가 아직 마감 전이면 예정 시각이 지난 것이라 closeAt이다.
+ * 기록이 생기기 전에 마감한 폼은 알 수 없어 null
+ */
+export const closedTime = ({
+  status,
+  closeAt,
+  closedAt,
+}: Pick<Form, 'status' | 'closeAt' | 'closedAt'>) =>
+  closedAt ?? (isClosed(status) ? null : closeAt);
+
+export const formClosed = (details?: object) =>
   new HttpException(
-    { code: 'FORM_CLOSED', message: '마감된 폼입니다' },
+    { code: 'FORM_CLOSED', message: '마감된 폼입니다', details },
     HttpStatus.GONE,
   );
 
