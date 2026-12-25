@@ -10,11 +10,13 @@ import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
 import { StoredFile } from './../src/files/file.entity.js';
 import { FilesService } from './../src/files/files.service.js';
+import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
-const DATAGSM_IDS = ['987654361', '987654362'];
+// 0번은 폼 작성자, 1번은 응답자, 2번은 공동작업자
+const DATAGSM_IDS = ['987654361', '987654362', '987654363'];
 const PNG = Buffer.from('\x89PNG\r\n\x1A\nfake', 'latin1');
 
 describe('Files (e2e)', () => {
@@ -191,6 +193,30 @@ describe('Files (e2e)', () => {
     const files = db.getRepository(StoredFile);
     expect(await files.existsBy({ id: fileId })).toBe(true);
     expect(await files.existsBy({ id: unused })).toBe(false);
+  });
+
+  it('결과 관리자도 졸업·탈퇴하면 응답 파일과 정원을 볼 수 없다', async () => {
+    const { formId, upload, submit } = await publishFileForm();
+    const { fileId } = (await upload('과제.pdf').expect(201)).body.data;
+    await submit([fileId]).expect(201);
+    const users = db.getRepository(User);
+    const { id: userId } = await users.findOneByOrFail({
+      datagsmId: DATAGSM_IDS[2],
+    });
+    const file = () => call('get', `/files/${fileId}`, sids[2]);
+    const capacity = () =>
+      call('get', `/forms/${formId}/options/capacity`, sids[2]);
+
+    await file().expect(404); // 멤버가 아니다
+    const members = db.getRepository(FormMember);
+    await members.insert({ formId, userId, role: 'EDITOR' });
+    await file().expect(404);
+    await members.update({ formId, userId }, { role: 'RESULT_MANAGER' });
+    await file().expect(200);
+    await capacity().expect(200);
+    await users.update(userId, { studentRole: 'WITHDRAWN' });
+    await file().expect(404);
+    await capacity().expect(403);
   });
 
   it('여러 개를 받는 질문은 넘치면 거절하고, 지운 뒤 다시 올린다', async () => {
