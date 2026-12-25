@@ -1,3 +1,4 @@
+import { NetworkError } from '@themoment-team/datagsm-openapi';
 import { RosterService } from './roster.service.js';
 
 function setup(latest?: { id: number; state: string }) {
@@ -58,6 +59,21 @@ describe('RosterService', () => {
     expect(syncs.save).not.toHaveBeenCalled();
     await service.autoSync();
     expect(syncs.save).toHaveBeenCalledOnce();
+  });
+
+  it('연결 실패는 세 번까지 다시 시도한다', async () => {
+    const { service, lock } = setup();
+    const getStudents = vi
+      .fn()
+      .mockRejectedValueOnce(new NetworkError('fetch failed'))
+      .mockRejectedValueOnce(new NetworkError('fetch failed'))
+      .mockResolvedValue({ data: { students: [], totalPages: 0 } });
+    Object.assign(service, {
+      client: { students: () => ({ getStudents }) },
+    });
+    await service.startSync({ email: 'op@gsm.hs.kr' } as never);
+    await vi.waitFor(() => expect(lock.release).toHaveBeenCalled());
+    expect(getStudents).toHaveBeenCalledTimes(3);
   });
 
   it('잠금이 풀린 SYNCING 행은 실패로 바꾸고, 잠겨 있으면 그대로 둔다', async () => {
