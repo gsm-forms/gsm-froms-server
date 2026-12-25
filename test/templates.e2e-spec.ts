@@ -1,11 +1,15 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource, In } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
+import { FilesService } from './../src/files/files.service.js';
 import { Session } from './../src/auth/session.entity.js';
 import {
   FormMember,
@@ -22,11 +26,14 @@ const DATAGSM_IDS = ['987654361', '987654362'];
 describe('Templates (e2e)', () => {
   let app: INestApplication<App>;
   let db: DataSource;
+  let storage: string;
   const sids: string[] = [];
   const userIds: number[] = [];
   const formIds: number[] = [];
 
   beforeAll(async () => {
+    storage = await mkdtemp(join(tmpdir(), 'gsm-templates-'));
+    process.env.STORAGE_DIR = storage;
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -65,6 +72,7 @@ describe('Templates (e2e)', () => {
     // 템플릿은 FK cascade로 함께 지워진다
     await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
     await app.close();
+    await rm(storage, { recursive: true, force: true });
   });
 
   const call = (
@@ -222,6 +230,52 @@ describe('Templates (e2e)', () => {
       .expect(404);
     await call('post', `/forms/${made.id}/duplicate`, 1).expect(404);
     await call('post', `/forms/${made.id}/preview`, 1).expect(404);
+  });
+
+  it('복제·템플릿·미리보기에 표지가 있고 원본을 지워도 남는다', async () => {
+    const source = await createForm();
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const cover = (
+      await call('post', `/forms/${source}/cover`)
+        .attach('file', png, 'cover.png')
+        .expect(201)
+    ).body.data;
+    const { headers } = await call('get', `/forms/${source}`).expect(200);
+    await call('patch', `/forms/${source}`)
+      .set('If-Match', headers.etag)
+      .send({ coverFileId: cover.fileId })
+      .expect(200);
+
+    const preview = (await call('post', `/forms/${source}/preview`).expect(200))
+      .body.data;
+    expect(preview.form.cover).toEqual(cover);
+
+    const copy = (await call('post', `/forms/${source}/duplicate`).expect(201))
+      .body.data;
+    formIds.push(copy.id);
+    const { templateId } = (
+      await call('post', `/forms/${source}/template`)
+        .send({ name: '표지 템플릿' })
+        .expect(201)
+    ).body.data;
+    await db.getRepository(Form).delete(source);
+    await app.get(FilesService).sweep();
+    const made = (
+      await call('post', `/templates/${templateId}/forms`)
+        .send({ title: '새 폼' })
+        .expect(201)
+    ).body.data;
+    formIds.push(made.id);
+
+    for (const id of [copy.id, made.id]) {
+      const { fileId, url } = (await detail(id)).cover;
+      expect(fileId).not.toBe(cover.fileId);
+      const res = await request(app.getHttpServer())
+        .get(url)
+        .set('Cookie', `__Host-sid=${sids[0]}`)
+        .expect(200);
+      expect(res.body).toEqual(png);
+    }
   });
 
   it('테스트 제출은 검증만 하고 저장하지 않는다', async () => {

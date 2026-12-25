@@ -27,7 +27,7 @@ import {
   ResponsesService,
 } from '../responses/responses.service.js';
 import type { User } from '../users/user.entity.js';
-import { fileUrl } from './file-url.js';
+import { fileUrl, storageKey } from './file-url.js';
 import { StoredFile } from './file.entity.js';
 import {
   anonymousName,
@@ -45,7 +45,6 @@ export type Upload = { originalname: string; size: number; buffer: Buffer };
 // 제출하지 않은 응답 파일과 쓰지 않는 표지를 남겨 두는 시간
 const KEEP_UNUSED_MS = 24 * 60 * 60 * 1000;
 
-const storageKey = (id: string) => `files/${id}`;
 const fileNotFound = () => new NotFoundException('파일을 찾을 수 없습니다');
 
 @Injectable()
