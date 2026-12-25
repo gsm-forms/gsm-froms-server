@@ -11,10 +11,8 @@ import { Form } from './../src/forms/form.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
-// 설정은 AppModule을 import할 때 읽으므로 그보다 먼저 넣는다
-const OPERATOR = vi.hoisted(
-  () => (process.env.OPERATOR_EMAILS = 'reports-operator@gsm.hs.kr'),
-);
+// vitest.config.e2e.ts의 OPERATOR_EMAILS
+const OPERATOR = 'reports-operator@gsm.hs.kr';
 const DATAGSM_IDS = ['987654351', '987654352', '987654353'];
 
 describe('Reports (e2e)', () => {

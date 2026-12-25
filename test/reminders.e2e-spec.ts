@@ -23,10 +23,6 @@ import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
-vi.hoisted(() => {
-  process.env.DISCORD_BOT_TOKEN = 'e2e-bot-token';
-});
-
 // 1: 폼 주인(연동 안 함), 2: 연동, 3: 연동했지만 DM 차단, 4: 연동 안 함
 const NUMBERS = [1, 2, 3, 4];
 const datagsmId = (n: number) => String(987654370 + n);

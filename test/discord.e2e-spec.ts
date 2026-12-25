@@ -13,18 +13,6 @@ import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
 const REDIRECT = 'http://localhost:3000/api/v1/users/me/discord/callback';
-// AppModule을 읽는 순간 env가 검증되므로 import보다 먼저 넣는다
-vi.hoisted(() => {
-  Object.assign(process.env, {
-    DISCORD_CLIENT_ID: 'discord-client',
-    DISCORD_CLIENT_SECRET: 'discord-secret',
-    DISCORD_REDIRECT_URI:
-      'http://localhost:3000/api/v1/users/me/discord/callback',
-    DISCORD_BOT_TOKEN: 'bot-token',
-    DISCORD_GUILD_ID: '1000',
-  });
-});
-
 const DATAGSM_IDS = ['987654340', '987654341'];
 const DISCORD_ID = '123456789012345678';
 

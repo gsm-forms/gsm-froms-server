@@ -29,7 +29,9 @@ jobs:
           MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
         ports:
           - 3306:3306
+        # 테스트용 DB라 데이터를 메모리에 둔다
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "mysql -h 127.0.0.1 -u gsm -pci-only-password gsm_forms -e 'SELECT 1'"
           --health-interval 5s
           --health-retries 30
@@ -51,8 +53,8 @@ jobs:
       - run: pnpm test:e2e
 
   # PR에서는 이미지 빌드만 확인하고, main에 머지되면 GHCR에 올린다
+  # 테스트를 기다리지 않고 함께 돈다. 배포는 둘 다 성공해야 한다
   image:
-    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,7 +74,7 @@ jobs:
           docker push "$IMAGE:latest"
 
   deploy:
-    needs: image
+    needs: [build, image]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     concurrency: deploy

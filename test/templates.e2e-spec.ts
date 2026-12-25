@@ -1,9 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource, In } from 'typeorm';
@@ -26,14 +23,11 @@ const DATAGSM_IDS = ['987654361', '987654362'];
 describe('Templates (e2e)', () => {
   let app: INestApplication<App>;
   let db: DataSource;
-  let storage: string;
   const sids: string[] = [];
   const userIds: number[] = [];
   const formIds: number[] = [];
 
   beforeAll(async () => {
-    storage = await mkdtemp(join(tmpdir(), 'gsm-templates-'));
-    process.env.STORAGE_DIR = storage;
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -72,7 +66,6 @@ describe('Templates (e2e)', () => {
     // 템플릿은 FK cascade로 함께 지워진다
     await db.getRepository(User).delete({ datagsmId: In(DATAGSM_IDS) });
     await app.close();
-    await rm(storage, { recursive: true, force: true });
   });
 
   const call = (
