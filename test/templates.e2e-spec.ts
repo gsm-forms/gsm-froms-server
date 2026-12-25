@@ -350,6 +350,12 @@ describe('Templates (e2e)', () => {
       .set('If-Match', await match())
       .expect(409);
     expect(used.body.error.code).toBe('REFERENCED_BY_LOGIC');
+    // 분기 조건으로 쓰는 선택지도 못 지운다
+    const removed = await call('patch', `${base}/questions/${choice.id}`)
+      .set('If-Match', await match())
+      .send({ options: [choice.options[1], { label: '새 선택지' }] })
+      .expect(409);
+    expect(removed.body.error.code).toBe('REFERENCED_BY_LOGIC');
     const back = await call('patch', `${base}/sections/${sections[2].id}`)
       .set('If-Match', await match())
       .send({ order: 0 })
@@ -396,6 +402,30 @@ describe('Templates (e2e)', () => {
 
     await call('delete', base).expect(204);
     await call('get', base).expect(404);
+  });
+
+  it('분기 조건으로 쓰는 선택지는 지우거나 유형을 바꿀 수 없다', async () => {
+    const formId = await createForm();
+    const { questions, logic } = await detail(formId);
+    const [choice] = questions;
+    const [used, unused] = choice.options;
+    const patch = async (body: object, expected: number) => {
+      const { headers } = await call('get', `/forms/${formId}`).expect(200);
+      return call('patch', `/forms/${formId}/questions/${choice.id}`)
+        .set('If-Match', headers.etag)
+        .send(body)
+        .expect(expected);
+    };
+    const res = await patch({ options: [unused, { label: '새것' }] }, 409);
+    expect(res.body.error.code).toBe('REFERENCED_BY_LOGIC');
+    await patch({ type: 'SHORT_TEXT' }, 409);
+    expect((await detail(formId)).questions[0]).toEqual(choice);
+    // 이름을 바꾸거나 안 쓰는 선택지를 지우는 것은 된다
+    await patch(
+      { options: [{ ...used, label: '네' }, { label: '새것' }] },
+      200,
+    );
+    expect((await detail(formId)).logic).toEqual(logic);
   });
 
   it('테스트 제출은 검증만 하고 저장하지 않는다', async () => {

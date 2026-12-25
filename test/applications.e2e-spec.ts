@@ -186,6 +186,24 @@ describe('Applications (e2e)', () => {
     expect(none.body.data).toEqual([]);
   });
 
+  it('결과 알림에는 게시한 제목만 담는다', async () => {
+    const { formId, responseId } = await apply();
+    const { title } = (await call('get', `/forms/${formId}`).expect(200)).body
+      .data;
+    // 게시하지 않은 제목은 응답자에게 보이지 않는다
+    await call('patch', `/forms/${formId}/status`)
+      .send({ action: 'PAUSE' })
+      .expect(200);
+    const { headers } = await call('get', `/forms/${formId}`).expect(200);
+    await call('patch', `/forms/${formId}`)
+      .set('If-Match', headers.etag)
+      .send({ title: '몰래 고친 제목' })
+      .expect(200);
+    await review(formId, responseId, { decision: 'APPROVE' }).expect(200);
+    const { body } = await call('get', '/notifications?size=1').expect(200);
+    expect(body.data[0].body).toBe(`'${title}' 신청이 승인되었어요.`);
+  });
+
   it('승인한 답이 바뀌면 검토 대기로, 취소한 신청은 CANCELED로 남는다', async () => {
     const { formId, responseId, questionId } = await apply(undefined, true);
     const edit = (value: string) =>

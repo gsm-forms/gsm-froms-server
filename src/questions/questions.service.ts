@@ -2,7 +2,12 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { FormAccess } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
-import { assertNotReferenced, recheckLogic } from '../logic/logic.rules.js';
+import { LogicRule } from '../logic/logic-rule.entity.js';
+import {
+  assertNotReferenced,
+  assertOptionsKept,
+  recheckLogic,
+} from '../logic/logic.rules.js';
 import type { User } from '../users/user.entity.js';
 import { FormSection } from './form-section.entity.js';
 import { Question } from './question.entity.js';
@@ -146,7 +151,13 @@ export class QuestionsService {
     return this.edit(user, formId, ifMatch, async (tx) => {
       const q = await tx.findOneBy(Question, { id: questionId, formId });
       if (!q) throw questionNotFound();
+      const before = q.options;
       applyQuestionPatch(q, dto);
+      assertOptionsKept(
+        await tx.findBy(LogicRule, { formId, sourceQuestionId: q.id }),
+        before,
+        q,
+      );
       await tx.save(Question, q);
       return toQuestion(q);
     });

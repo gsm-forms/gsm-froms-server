@@ -32,6 +32,7 @@ import {
   checkPeriod,
   effectiveStatus,
   invalidPeriod,
+  isEarlier,
   transition,
   voteQuestion,
 } from './publishing.rules.js';
@@ -115,6 +116,17 @@ export class PublishingService {
           '결과 공개 설정은 소유자만 바꿀 수 있습니다',
         );
       }
+      // 시각을 당기면 소유자만 할 수 있는 게시·마감과 같아진다. 편집자는 미루기만 한다
+      if (
+        role !== 'OWNER' &&
+        form.status !== 'DRAFT' &&
+        (isEarlier(dto.openAt, form.openAt) ||
+          isEarlier(dto.closeAt, form.closeAt))
+      ) {
+        throw new ForbiddenException(
+          '게시한 폼의 시작·마감 시각은 소유자만 앞당길 수 있습니다',
+        );
+      }
       if (dto.resultVisibility === 'PRIVATE') {
         dto = { ...dto, resultPublishAt: null };
       }
@@ -148,11 +160,12 @@ export class PublishingService {
         published,
         await tx.existsBy(FormResponse, { formId }),
       );
-      // 정원은 실명 폼에만 적용되므로, 익명으로 바꿔 정원이 조용히 풀리지 않게 한다
-      if (next.anonymity !== 'NAMED' && (await loadSeats(tx, formId)).length) {
+      // 정원은 투표가 아닌 실명 폼에만 적용되므로, 설정을 바꿔 정원이 조용히 풀리지 않게 한다
+      const unlimited = next.anonymity !== 'NAMED' || next.voteMode;
+      if (unlimited && (await loadSeats(tx, formId)).length) {
         throw new ConflictException({
-          code: 'ANONYMITY_LOCKED',
-          message: '정원이 있는 폼은 익명으로 바꿀 수 없습니다',
+          code: next.voteMode ? 'VOTE_MODE_LOCKED' : 'ANONYMITY_LOCKED',
+          message: `정원이 있는 폼은 ${next.voteMode ? '투표 폼' : '익명'}으로 바꿀 수 없습니다`,
         });
       }
       // 예약 작업이 돌기 전에 마감 시각을 미뤄도 다시 열리지 않게, 지난 마감을 여기서 확정한다

@@ -512,6 +512,24 @@ describe('Responses (e2e)', () => {
     });
   });
 
+  it('내 제출함에는 게시한 제목만 보인다', async () => {
+    const { formId, body } = await publish();
+    await submit(formId, randomUUID(), body).expect(201);
+    // 게시하지 않은 제목은 응답자에게 보이지 않는다
+    await call('patch', `/forms/${formId}/status`)
+      .send({ action: 'PAUSE' })
+      .expect(200);
+    const { headers } = await call('get', `/forms/${formId}`).expect(200);
+    await call('patch', `/forms/${formId}`)
+      .set('If-Match', headers.etag)
+      .send({ title: '몰래 고친 제목' })
+      .expect(200);
+    const list = await call('get', '/responses/me?size=100').expect(200);
+    expect(list.body.data).toContainEqual(
+      expect.objectContaining({ formId, formTitle: '게시 폼' }),
+    );
+  });
+
   it('수정을 허용하지 않거나 익명 비연결이면 고칠 수 없다', async () => {
     const locked = await publish();
     await submit(locked.formId, randomUUID(), locked.body).expect(201);

@@ -11,10 +11,12 @@ import {
   lockCapacities,
   seatOf,
 } from '../capacity/seats.js';
+import { assertNotVote } from '../publishing/publishing.rules.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { publishedTitles } from '../publishing/published-titles.js';
 import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -40,6 +42,7 @@ export class ApplicationsService {
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.findOneBy(Form, { id: formId });
       if (!form) throw formNotFound();
+      assertNotVote(form);
       const named = form.anonymity === 'NAMED';
       // shortcut: 두 테이블을 합치고 대기를 계산하려고 전부 읽어 메모리에서 나눈다. 느려지면 SQL UNION으로 옮긴다
       const qb = tx
@@ -145,8 +148,11 @@ export class ApplicationsService {
         current?.status === status &&
         (status === 'APPROVED' || current.reason === dto.reason);
       if (repeated || !response.respondentId) return null;
-      const { title } = await tx.findOneByOrFail(Form, { id: formId });
-      return { userId: response.respondentId, formTitle: title };
+      const titles = await publishedTitles(tx, [formId]);
+      return {
+        userId: response.respondentId,
+        formTitle: titles.get(formId)!,
+      };
     });
     if (notice) {
       const approved = status === 'APPROVED';

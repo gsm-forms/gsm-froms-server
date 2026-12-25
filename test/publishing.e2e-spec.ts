@@ -40,6 +40,10 @@ describe('Publishing (e2e)', () => {
       status: 'ACTIVE' as const,
       objectType: 'STUDENT' as const,
       name: '테스트',
+      studentRole: 'GENERAL_STUDENT' as const,
+      studentNumber: 1101,
+      grade: 1,
+      classNum: 1,
       syncedAt: new Date(),
     });
     sid = randomBytes(32).toString('base64url');
@@ -189,6 +193,40 @@ describe('Publishing (e2e)', () => {
       .set('If-Match', current.headers.etag)
       .expect(409);
     expect(locked.body.error.code).toBe('ANONYMITY_LOCKED');
+  });
+
+  it('편집자는 게시한 폼의 시작·마감 시각을 미루기만 할 수 있다', async () => {
+    const id = await createForm();
+    await addQuestion(id, '질문');
+    const role = (value: 'OWNER' | 'EDITOR') =>
+      db.getRepository(FormMember).update({ formId: id }, { role: value });
+    const at = (hours: number) =>
+      new Date(Date.now() + hours * 3_600_000).toISOString();
+    const patch = async (body: object, expected: number) => {
+      const { headers } = await call('get', `/forms/${id}`).expect(200);
+      await call('patch', `/forms/${id}/settings`)
+        .set('If-Match', headers.etag)
+        .send(body)
+        .expect(expected);
+    };
+    // 초안에서는 자유롭게 정한다
+    await role('EDITOR');
+    await patch({ closeAt: at(9) }, 200);
+    await patch({ closeAt: at(8) }, 200);
+    await role('OWNER');
+    const openAt = at(2);
+    await status(id, { action: 'SCHEDULE', publishAt: openAt }).expect(200);
+
+    await role('EDITOR');
+    await patch({ openAt: at(-1) }, 403);
+    await patch({ openAt: at(1) }, 403);
+    await patch({ closeAt: at(5) }, 403);
+    await patch({ openAt, visibility: 'LISTED' }, 200);
+    await patch({ openAt: at(3), closeAt: at(10) }, 200);
+    await patch({ closeAt: null }, 200);
+    await patch({ closeAt: at(20) }, 403);
+    await role('OWNER');
+    await patch({ openAt: at(1), closeAt: at(5) }, 200);
   });
 
   it('마감 시각이 지난 폼은 예약 작업 전에 마감을 미뤄도 다시 열리지 않는다', async () => {
