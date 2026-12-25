@@ -55,6 +55,7 @@ import type {
   SaveDraft,
   Submit,
 } from './responses.schema.js';
+import { publishedTitles } from '../publishing/published-titles.js';
 import { openForm } from '../publishing/open-form.js';
 import { isDuplicateEntry } from '../config/db.js';
 
@@ -295,7 +296,6 @@ export class ResponsesService {
           submittedAt: true,
           form: {
             id: true,
-            title: true,
             status: true,
             openAt: true,
             closeAt: true,
@@ -311,13 +311,17 @@ export class ResponsesService {
       where: { formId: In(rows.map((r) => r.formId)), role: 'OWNER' },
       relations: { user: true },
     });
+    const titles = await publishedTitles(
+      this.dataSource.manager,
+      rows.map((r) => r.formId),
+    );
     const ownerNames = new Map(owners.map((m) => [m.formId, m.user.name]));
     const now = new Date();
     return new Page(
       rows.map((r) => ({
         responseId: r.id,
         formId: r.formId,
-        formTitle: r.form.title,
+        formTitle: titles.get(r.formId)!,
         submittedAt: r.submittedAt,
         status: effectiveStatus(r.form, now),
         closeAt: r.form.closeAt,

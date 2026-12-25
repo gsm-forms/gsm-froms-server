@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { In, type EntityManager, type FindOptionsWhere } from 'typeorm';
 import { FormSection } from '../questions/form-section.entity.js';
-import { Question } from '../questions/question.entity.js';
+import { type Choice, Question } from '../questions/question.entity.js';
 import { LogicRule } from './logic-rule.entity.js';
 import type { SaveLogic } from './logic.schema.js';
 
@@ -100,6 +100,24 @@ export async function assertNotReferenced(
   if (where.length && (await tx.existsBy(LogicRule, where))) {
     throw referencedByLogic();
   }
+}
+
+/** 질문을 고치며 규칙의 조건으로 쓰는 선택지를 지우면 409. 두면 그 조건은 다시 참이 될 수 없다 */
+export function assertOptionsKept(
+  rules: Pick<LogicRule, 'sourceQuestionId' | 'value'>[],
+  before: Choice[] | null,
+  q: Pick<Question, 'id' | 'options'>,
+): void {
+  const kept = new Set(q.options?.map((o) => o.id));
+  const removed = new Set(
+    before?.map((o) => o.id).filter((id) => !kept.has(id)),
+  );
+  const used = rules.some(
+    (r) =>
+      r.sourceQuestionId === q.id &&
+      [r.value].flat().some((v) => removed.has(String(v))),
+  );
+  if (used) throw referencedByLogic();
 }
 
 /**

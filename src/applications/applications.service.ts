@@ -15,6 +15,7 @@ import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { publishedTitles } from '../publishing/published-titles.js';
 import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import type { User } from '../users/user.entity.js';
@@ -145,8 +146,11 @@ export class ApplicationsService {
         current?.status === status &&
         (status === 'APPROVED' || current.reason === dto.reason);
       if (repeated || !response.respondentId) return null;
-      const { title } = await tx.findOneByOrFail(Form, { id: formId });
-      return { userId: response.respondentId, formTitle: title };
+      const titles = await publishedTitles(tx, [formId]);
+      return {
+        userId: response.respondentId,
+        formTitle: titles.get(formId)!,
+      };
     });
     if (notice) {
       const approved = status === 'APPROVED';
