@@ -120,6 +120,14 @@ describe('Discord (e2e)', () => {
       .query(query)
       .set('Cookie', `${session(i)}; ${tx}`);
 
+  /** 실패하면 JSON이 아니라 오류 코드를 붙인 설정 화면으로 보낸다 */
+  const expectFailure = (res: request.Response, code: string) => {
+    expect(res.status).toBe(302);
+    const url = new URL('/settings', process.env.FRONTEND_URL);
+    url.searchParams.set('discord', code);
+    expect(res.headers.location).toBe(url.href);
+  };
+
   const link = async (i = 0) => callback(await authorize(i), i);
 
   it('연동 → 상태 조회 → 해제', async () => {
@@ -140,9 +148,7 @@ describe('Discord (e2e)', () => {
       dmEnabled: true,
     });
     expect((await get('')).body.data.discordLinked).toBe(true);
-    expect((await callback(started).expect(400)).body.error.code).toBe(
-      'STATE_MISMATCH',
-    );
+    expectFailure(await callback(started), 'STATE_MISMATCH');
 
     fake.member = false;
     expect((await get('/discord')).body.data.inGuild).toBe(false);
@@ -160,24 +166,18 @@ describe('Discord (e2e)', () => {
     });
   });
 
-  it('다른 계정에 연결된 Discord는 409이고 기존 연결은 그대로다', async () => {
+  it('다른 계정에 연결된 Discord는 거절하고 기존 연결은 그대로다', async () => {
     expect((await link(0)).status).toBe(302);
-    const res = await link(1);
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('DISCORD_ALREADY_LINKED');
+    expectFailure(await link(1), 'DISCORD_ALREADY_LINKED');
     expect((await get('/discord', 0)).body.data.linked).toBe(true);
     expect((await get('/discord', 1)).body.data.linked).toBe(false);
   });
 
   it('서버 미참여, 토큰 교환 실패, 승인 취소는 저장하지 않는다', async () => {
     fake.member = false;
-    const outsider = await link();
-    expect(outsider.status).toBe(403);
-    expect(outsider.body.error.code).toBe('NOT_IN_GUILD');
+    expectFailure(await link(), 'NOT_IN_GUILD');
     fake = { ...fake, member: true, tokenStatus: 400 };
-    const failed = await link();
-    expect(failed.status).toBe(400);
-    expect(failed.body.error.code).toBe('OAUTH_FAILED');
+    expectFailure(await link(), 'OAUTH_FAILED');
     const started = await authorize();
     const cancelled = await callback(started, 0, {
       error: 'access_denied',
@@ -196,8 +196,7 @@ describe('Discord (e2e)', () => {
   it('해제하면 그 전에 시작한 연동은 저장되지 않는다', async () => {
     const started = await authorize();
     expect((await unlink()).status).toBe(204);
-    const res = await callback(started).expect(400);
-    expect(res.body.error.code).toBe('STATE_MISMATCH');
+    expectFailure(await callback(started), 'STATE_MISMATCH');
     expect((await get('/discord')).body.data.linked).toBe(false);
   });
 
@@ -224,39 +223,38 @@ describe('Discord (e2e)', () => {
     });
     const started = await authorize();
     expect((await pending!).status).toBe(204);
-    const res = await callback(started).expect(400);
-    expect(res.body.error.code).toBe('STATE_MISMATCH');
+    expectFailure(await callback(started), 'STATE_MISMATCH');
   });
 
   it('승인하는 사이에 졸업하면 연동되지 않는다', async () => {
     const started = await authorize();
     await db.getRepository(User).update(ids[0], { studentRole: 'GRADUATE' });
-    const res = await callback(started).expect(403);
-    expect(res.body.error.code).toBe('NOT_ELIGIBLE');
+    expectFailure(await callback(started), 'NOT_ELIGIBLE');
     expect((await get('/discord')).body.data.linked).toBe(false);
   });
 
-  it('Discord 호출 한도는 429와 Retry-After', async () => {
+  it('Discord 호출 한도와 장애도 설정 화면에서 안내한다', async () => {
     fake.tokenStatus = 429;
-    const res = await link();
-    expect(res.status).toBe(429);
-    expect(res.body.error.code).toBe('RATE_LIMITED');
-    expect(res.headers['retry-after']).toBe('30');
+    expectFailure(await link(), 'RATE_LIMITED');
+    fake.tokenStatus = 200;
+    fake.onMember = () => Promise.reject(new Error('연결 끊김'));
+    expectFailure(await link(), 'UPSTREAM_ERROR');
   });
 
   it('남이 시작한 연동은 끝낼 수 없다', async () => {
     const started = await authorize(0);
-    const res = await callback(started, 1).expect(400);
-    expect(res.body.error.code).toBe('OAUTH_FAILED');
+    expectFailure(await callback(started, 1), 'OAUTH_FAILED');
     expect((await get('/discord', 1)).body.data.linked).toBe(false);
   });
 
   it('재학생이 아니면 시작할 수 없고, 로그인 없이는 401', async () => {
     await db.getRepository(User).update(ids[0], { studentRole: 'GRADUATE' });
-    const res = await get('/discord/authorize').expect(403);
-    expect(res.body.error.code).toBe('NOT_ELIGIBLE');
-    await request(app.getHttpServer())
-      .get('/api/v1/users/me/discord/authorize')
-      .expect(401);
+    expectFailure(await get('/discord/authorize'), 'NOT_ELIGIBLE');
+    // 프론트가 401을 보고 로그인 화면으로 보낸다
+    for (const path of ['authorize', 'callback?code=c&state=s']) {
+      await request(app.getHttpServer())
+        .get(`/api/v1/users/me/discord/${path}`)
+        .expect(401);
+    }
   });
 });

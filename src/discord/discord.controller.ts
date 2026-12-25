@@ -1,5 +1,14 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Controller, Delete, Get, HttpCode, Query, Res } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpException,
+  Logger,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { type CallbackQuery, callbackQuerySchema } from '../auth/datagsm.js';
@@ -9,6 +18,8 @@ import { DiscordService } from './discord.service.js';
 
 @Controller('users/me/discord')
 export class DiscordController {
+  private readonly logger = new Logger(DiscordController.name);
+
   constructor(
     private readonly discord: DiscordService,
     private readonly config: ConfigService<Env, true>,
@@ -19,7 +30,9 @@ export class DiscordController {
     @CurrentUser() user: User,
     @Res() res: Response,
   ): Promise<void> {
-    res.redirect(await this.discord.startLink(user));
+    res.redirect(
+      await this.discord.startLink(user).catch((error) => this.failed(error)),
+    );
   }
 
   @Get('callback')
@@ -28,17 +41,32 @@ export class DiscordController {
     @Query({ schema: callbackQuerySchema }) query: CallbackQuery,
     @Res() res: Response,
   ): Promise<void> {
-    const settings = new URL(
+    // 사용자가 Discord 승인을 취소한 경우
+    if ('error' in query) return res.redirect(this.settingsUrl('cancelled'));
+    res.redirect(
+      await this.discord.finishLink(user, query).then(
+        () => this.settingsUrl(),
+        (error) => this.failed(error),
+      ),
+    );
+  }
+
+  // 브라우저가 직접 여는 주소라 JSON 대신 프론트의 설정 화면으로 보낸다. 서버 결함(500)은 그대로 둔다
+  private failed(error: unknown): string {
+    if (!(error instanceof HttpException)) throw error;
+    const code =
+      (error.getResponse() as { code?: string }).code ?? 'UPSTREAM_ERROR';
+    this.logger.warn(`Discord 연동 실패: ${code} ${error.message}`);
+    return this.settingsUrl(code);
+  }
+
+  private settingsUrl(result?: string): string {
+    const url = new URL(
       '/settings',
       this.config.get('FRONTEND_URL', { infer: true }),
     );
-    // 사용자가 Discord 승인을 취소한 경우
-    if ('error' in query) {
-      settings.searchParams.set('discord', 'cancelled');
-    } else {
-      await this.discord.finishLink(user, query);
-    }
-    res.redirect(settings.href);
+    if (result) url.searchParams.set('discord', result);
+    return url.href;
   }
 
   @Get()
