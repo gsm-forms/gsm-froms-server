@@ -13,6 +13,7 @@ const bad = (code: string, message: string) =>
  * `sectionIds`는 폼 순서대로, 질문은 어느 섹션에 있는지만 안다.
  * - SHOW: 질문 → 질문 간선에 순환이 없어야 한다
  * - GO_TO_SECTION: 뒤 섹션으로만 건너뛴다. 같은 섹션이면 자기 참조, 앞 섹션이면 순환(되돌아감)이다
+ * - SUBMIT: 대상이 없어 조건 질문만 확인한다
  */
 export function checkLogic(
   rules: SaveLogic['rules'],
@@ -33,7 +34,7 @@ export function checkLogic(
     );
     if (from === undefined) throw missing;
     if (r.action === 'SHOW') {
-      if (!sectionOf.has(r.targetId)) throw missing;
+      if (!sectionOf.has(r.targetId!)) throw missing;
       if (r.targetId === r.sourceQuestionId) {
         throw bad(
           'LOGIC_SELF_REFERENCE',
@@ -42,10 +43,10 @@ export function checkLogic(
       }
       edges.set(r.sourceQuestionId, [
         ...(edges.get(r.sourceQuestionId) ?? []),
-        r.targetId,
+        r.targetId!,
       ]);
-    } else {
-      const to = order.get(r.targetId);
+    } else if (r.action === 'GO_TO_SECTION') {
+      const to = order.get(r.targetId!);
       if (to === undefined) throw missing;
       if (to === order.get(from)) {
         throw bad(

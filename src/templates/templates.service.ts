@@ -239,9 +239,12 @@ export class TemplatesService {
           formId,
           position,
           sourceQuestionId: questionIds.get(r.sourceQuestionId)!,
-          targetId: (r.action === 'SHOW' ? questionIds : sectionIds).get(
-            r.targetId,
-          )!,
+          targetId:
+            r.action === 'SUBMIT'
+              ? null
+              : (r.action === 'SHOW' ? questionIds : sectionIds).get(
+                  r.targetId!,
+                )!,
         })),
       );
     }

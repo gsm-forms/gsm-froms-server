@@ -10,7 +10,7 @@ export const LOGIC_OPERATORS = [
   'LT',
   'LTE',
 ] as const;
-export const LOGIC_ACTIONS = ['SHOW', 'GO_TO_SECTION'] as const;
+export const LOGIC_ACTIONS = ['SHOW', 'GO_TO_SECTION', 'SUBMIT'] as const;
 export type LogicAction = (typeof LOGIC_ACTIONS)[number];
 export type LogicValue = string | number | string[];
 
@@ -37,9 +37,9 @@ export class LogicRule {
   @Column({ type: 'varchar', length: 20 })
   action: LogicAction;
 
-  // SHOW면 질문 id, GO_TO_SECTION이면 섹션 id
-  @Column({ type: 'int', unsigned: true })
-  targetId: number;
+  // SHOW면 질문 id, GO_TO_SECTION이면 섹션 id, SUBMIT(바로 제출)이면 null
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  targetId: number | null;
 
   @Column({ type: 'varchar', length: 3 })
   combine: 'AND' | 'OR';
