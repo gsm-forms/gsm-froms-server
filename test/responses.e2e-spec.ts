@@ -352,6 +352,9 @@ describe('Responses (e2e)', () => {
       responseId,
       answers,
       history: [{ answers: body.answers }],
+      receipt: receipt.body.data.receipt,
+      allowEdit: true,
+      editUntil: null,
     });
     const list = await call('get', '/responses/me?size=100').expect(200);
     expect(list.body.data).toContainEqual(
