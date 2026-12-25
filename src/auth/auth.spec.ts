@@ -1,5 +1,5 @@
 import { cookieValue, csrfToken, isValidCsrf } from './csrf.js';
-import { redirectSchema } from './datagsm.js';
+import { dataGsmFetch, redirectSchema } from './datagsm.js';
 import { decrypt, encrypt } from './token-cipher.js';
 
 describe('auth', () => {
@@ -46,5 +46,25 @@ describe('auth', () => {
     const tampered = Buffer.from(stored, 'base64');
     tampered[tampered.length - 1] ^= 1;
     expect(() => decrypt(tampered.toString('base64'), key)).toThrow();
+  });
+});
+
+describe('dataGsmFetch 재시도', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const failure = (code: string) =>
+    new TypeError('fetch failed', { cause: { code } });
+
+  it.each([
+    ['GET', 'UND_ERR_SOCKET', 3],
+    ['POST', 'UND_ERR_CONNECT_TIMEOUT', 2],
+    // 요청이 갔을 수 있으면 인증 코드를 다시 보내지 않는다
+    ['POST', 'UND_ERR_SOCKET', 1],
+  ])('%s %s → %i번', async (method, code, calls) => {
+    const fetch = vi.fn().mockRejectedValue(failure(code));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      dataGsmFetch('https://example.com', { method }),
+    ).rejects.toThrow('fetch failed');
+    expect(fetch).toHaveBeenCalledTimes(calls);
   });
 });

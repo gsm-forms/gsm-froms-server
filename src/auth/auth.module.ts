@@ -54,6 +54,8 @@ import { TypeOrmSessionStore } from './session.store.js';
             );
           },
           fetch: dataGsmFetch,
+          // 만료될 때마다 로그인 요청이 DataGSM을 기다리게 되므로 길게 둔다
+          discoveryTtl: '24h',
           providers: (name: string) => {
             if (name === DISCORD_PROVIDER) return discordProvider(config);
             if (name !== DATAGSM_PROVIDER) return undefined;
