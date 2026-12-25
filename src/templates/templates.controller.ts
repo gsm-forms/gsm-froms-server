@@ -1,6 +1,11 @@
 import { CurrentUser } from '@nestjs/authentication';
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { formIdSchema } from '../forms/forms.schema.js';
+import {
+  type CreateForm,
+  createFormSchema,
+  formIdSchema,
+} from '../forms/forms.schema.js';
+import { FormsService } from '../forms/forms.service.js';
 import { type Submit, submitSchema } from '../responses/responses.schema.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -16,7 +21,22 @@ import { TemplatesService } from './templates.service.js';
 
 @Controller()
 export class TemplatesController {
-  constructor(private readonly templates: TemplatesService) {}
+  constructor(
+    private readonly templates: TemplatesService,
+    private readonly forms: FormsService,
+  ) {}
+
+  // 템플릿으로도 만들 수 있어 여기에 둔다. forms가 templates를 부르면 모듈이 순환한다
+  @Post('forms')
+  create(
+    @CurrentUser() user: User,
+    @Body({ schema: createFormSchema })
+    { templateId, ...body }: CreateForm,
+  ) {
+    return templateId
+      ? this.templates.createForm(user, templateId, body)
+      : this.forms.create(user, body);
+  }
 
   @Get('templates')
   list(@CurrentUser() user: User) {

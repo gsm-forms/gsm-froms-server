@@ -12,6 +12,7 @@ import { Page } from '../http/page.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { ineligibleReason } from '../users/profile.js';
+import { requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
 import { loadContent } from './form-content.js';
@@ -30,7 +31,8 @@ export class FormsService {
   ) {}
 
   /** DRAFT 폼을 만들고 만든 사람을 OWNER로 넣는다 */
-  create(user: User, { title, description }: CreateForm) {
+  create(user: User, { title, description }: Omit<CreateForm, 'templateId'>) {
+    requireStudent(user);
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.save(
         Form,

@@ -221,6 +221,23 @@ describe('Templates (e2e)', () => {
     formIds.push(made.id);
     expect(await shape(made.id)).toEqual(original);
 
+    // POST /forms의 templateId도 같다. 설명은 보냈을 때만 바꾼다
+    const viaForms = async (body: object) => {
+      const { id } = (
+        await call('post', '/forms')
+          .send({ title: '새 폼', templateId, ...body })
+          .expect(201)
+      ).body.data;
+      formIds.push(id);
+      return id as number;
+    };
+    expect(await shape(await viaForms({}))).toEqual(original);
+    const described = await viaForms({ description: '새 설명' });
+    expect((await detail(described)).description).toBe('새 설명');
+    await call('post', '/forms', 1)
+      .send({ title: '훔친 폼', templateId })
+      .expect(404);
+
     // 남의 템플릿·폼은 보이지 않는다
     expect((await call('get', '/templates', 1).expect(200)).body.data).toEqual(
       [],
@@ -312,6 +329,22 @@ describe('Templates (e2e)', () => {
     expect(await db.getRepository(FormResponse).countBy({ formId })).toBe(0);
     expect(await db.getRepository(FormSubmission).countBy({ formId })).toBe(0);
     expect(await statistics()).toEqual(before);
+  });
+
+  it('학생이 아니면 폼을 만들 수 없다', async () => {
+    const users = db.getRepository(User);
+    await users.update(userIds[1], { objectType: 'TEACHER' });
+    try {
+      await call('post', '/forms', 1).send({ title: '폼' }).expect(403);
+      await call('post', '/forms', 1)
+        .send({ title: '폼', templateId: 1 })
+        .expect(403);
+      await call('post', '/templates/1/forms', 1)
+        .send({ title: '폼' })
+        .expect(403);
+    } finally {
+      await users.update(userIds[1], { objectType: 'STUDENT' });
+    }
   });
 
   it('긴 제목을 복제해도 120자 안이고 이모지가 깨지지 않는다', async () => {
