@@ -157,6 +157,10 @@ describe('Forms (e2e)', () => {
     expect(ok.headers.etag).toBe('"2"');
     const stale = await patch('"1"').expect(409);
     expect(stale.body.error.code).toBe('REVISION_CONFLICT');
+    expect(stale.body.error.details).toEqual({
+      updatedBy: { id: expect.any(Number), name: expect.any(String) },
+      updatedAt: expect.stringMatching(/Z$/),
+    });
   });
 
   it('멤버가 아니면 404, 역할이 모자라면 403', async () => {

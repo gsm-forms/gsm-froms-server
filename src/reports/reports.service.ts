@@ -120,7 +120,11 @@ export class ReportsService {
         await tx.update(
           Form,
           { id: report.formId, status: In(['SCHEDULED', 'PUBLISHED']) },
-          { status: 'PAUSED', revision: () => 'revision + 1' },
+          {
+            status: 'PAUSED',
+            updatedById: null,
+            revision: () => 'revision + 1',
+          },
         );
       }
       return { reportId, formId: report.formId, ...handled };
