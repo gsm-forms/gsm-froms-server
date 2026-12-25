@@ -5,6 +5,7 @@ function setup(latest?: { id: number; state: string }) {
     findOne: vi.fn().mockResolvedValue(latest),
     save: vi.fn().mockResolvedValue({ id: 1, startedAt: new Date() }),
     update: vi.fn().mockResolvedValue({}),
+    existsBy: vi.fn().mockResolvedValue(false),
   };
   const students = { manager: { transaction: vi.fn() } };
   const lock = { release: vi.fn().mockResolvedValue(undefined) };
@@ -40,6 +41,23 @@ describe('RosterService', () => {
       { id: 1, state: 'SYNCING' },
       expect.objectContaining({ state: 'FAILED' }),
     );
+  });
+
+  it('운영자 없이도 동기화하되, 최근에 성공했으면 건너뛴다', async () => {
+    const { service, syncs } = setup();
+    Object.assign(service, {
+      client: {
+        students: () => ({
+          getStudents: () =>
+            Promise.resolve({ data: { students: [], totalPages: 0 } }),
+        }),
+      },
+    });
+    syncs.existsBy.mockResolvedValueOnce(true);
+    await service.autoSync();
+    expect(syncs.save).not.toHaveBeenCalled();
+    await service.autoSync();
+    expect(syncs.save).toHaveBeenCalledOnce();
   });
 
   it('잠금이 풀린 SYNCING 행은 실패로 바꾸고, 잠겨 있으면 그대로 둔다', async () => {
