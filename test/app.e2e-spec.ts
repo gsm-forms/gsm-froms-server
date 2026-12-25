@@ -21,14 +21,7 @@ describe('App (e2e)', () => {
     await app.init();
   });
 
-  it('성공 응답은 { data, meta }', () => {
-    return request(app.getHttpServer())
-      .get('/api/v1')
-      .expect(200)
-      .expect({ data: 'Hello World!', meta: {} });
-  });
-
-  it('/health는 로그인 없이 DB까지 확인', () => {
+  it('/health는 로그인 없이 DB까지 확인하고 { data, meta }로 답한다', () => {
     return request(app.getHttpServer())
       .get('/api/v1/health')
       .expect(200)
@@ -44,7 +37,7 @@ describe('App (e2e)', () => {
 
   it('깨진 JSON은 VALIDATION_FAILED', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/v1')
+      .post('/api/v1/forms')
       .set('Content-Type', 'application/json')
       .send('{')
       .expect(400);
@@ -56,7 +49,7 @@ describe('App (e2e)', () => {
       .get('/docs-json')
       .expect(200);
     expect(res.body.info.title).toBe('GSM Forms API');
-    expect(res.body.paths['/api/v1']).toBeDefined();
+    expect(res.body.paths['/api/v1/health']).toBeDefined();
   });
 
   it('모든 API에 설명과 보안 스키마가 있다', async () => {

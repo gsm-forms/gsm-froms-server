@@ -6,14 +6,14 @@ import {
 } from '@nestjs/common';
 import { DataSource, IsNull, Not } from 'typeorm';
 import {
-  assertReinstatable,
+  assertApprovable,
   loadSeats,
   lockCapacities,
   seatOf,
 } from '../capacity/seats.js';
 import { assertNotVote } from '../publishing/publishing.rules.js';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
-import { Form } from '../forms/form.entity.js';
+import { FormAccess } from '../forms/form-access.service.js';
+import { findForm } from '../forms/form-edit.js';
 import { Page } from '../http/page.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { publishedTitles } from '../publishing/published-titles.js';
@@ -40,8 +40,7 @@ export class ApplicationsService {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
     const { status, page, size } = query;
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOneBy(Form, { id: formId });
-      if (!form) throw formNotFound();
+      const form = await findForm(tx, formId);
       assertNotVote(form);
       const named = form.anonymity === 'NAMED';
       // shortcut: 두 테이블을 합치고 대기를 계산하려고 전부 읽어 메모리에서 나눈다. 느려지면 SQL UNION으로 옮긴다
@@ -116,7 +115,7 @@ export class ApplicationsService {
     }
     const status = dto.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     const notice = await this.dataSource.transaction(async (tx) => {
-      await lockCapacities(tx, formId); // 다시 승인할 때 제출과 차례로 돈다
+      await lockCapacities(tx, formId); // 승인할 자리를 제출과 차례로 확인한다
       // 응답 행을 잠가 같은 신청의 검토·취소가 차례로 돌게 한다
       const response = await tx.findOne(FormResponse, {
         select: { id: true, respondentId: true },
@@ -133,8 +132,9 @@ export class ApplicationsService {
         throw new NotFoundException('응답을 찾을 수 없습니다');
       }
       const current = await tx.findOneBy(ApplicationReview, { responseId });
-      if (current?.status === 'REJECTED' && status === 'APPROVED') {
-        await assertReinstatable(tx, formId, responseId);
+      if (status === 'APPROVED') {
+        const reinstating = current?.status === 'REJECTED';
+        await assertApprovable(tx, formId, responseId, reinstating);
       }
       await tx.save(ApplicationReview, {
         responseId,

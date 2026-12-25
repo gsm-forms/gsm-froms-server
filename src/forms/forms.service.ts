@@ -9,6 +9,8 @@ import { isCoverOf } from '../files/attach-files.js';
 import { Page } from '../http/page.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { PUBLISHED_SQL } from '../publishing/publishing.rules.js';
+import { TARGETED_SQL } from '../publishing/targeted.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
@@ -18,6 +20,7 @@ import { ineligibleReason } from '../users/profile.js';
 import { requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess, formNotFound } from './form-access.service.js';
+import { FormEditor } from './form-editor.service.js';
 import { loadContent } from './form-content.js';
 import { type FormRole, FormMember } from './form-member.entity.js';
 import { Form } from './form.entity.js';
@@ -28,7 +31,6 @@ import type {
   ListListed,
   UpdateForm,
 } from './forms.schema.js';
-import { assertRevision, lockForm, requireIfMatch } from './form-edit.js';
 import { escapeLike } from '../config/db.js';
 
 @Injectable()
@@ -38,6 +40,7 @@ export class FormsService {
     private readonly members: Repository<FormMember>,
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
+    private readonly editor: FormEditor,
   ) {}
 
   /** DRAFT 폼을 만들고 만든 사람을 OWNER로 넣는다 */
@@ -83,16 +86,10 @@ export class FormsService {
       .addSelect("v.content->>'$.title'", 'title')
       .addSelect('s.userId', 'submitterId')
       .where("f.visibility = 'LISTED'")
-      // effectiveStatus가 PUBLISHED인 것
-      .andWhere(
-        "(f.status = 'PUBLISHED' OR (f.status = 'SCHEDULED' AND f.openAt <= :now))",
-        { now: new Date() },
-      )
-      .andWhere('(f.closeAt IS NULL OR f.closeAt > :now)')
-      .andWhere(
-        "(a.formId IS NULL OR a.type = 'ALL' OR JSON_CONTAINS(a.studentIds, :studentId))",
-        { studentId: JSON.stringify(student?.id ?? null) },
-      );
+      .andWhere(PUBLISHED_SQL, { now: new Date() })
+      .andWhere(TARGETED_SQL, {
+        studentId: JSON.stringify(student?.id ?? null),
+      });
     const totalCount = await qb.getCount();
     const { entities, raw } = await qb
       .orderBy('f.openAt', 'DESC')
@@ -155,29 +152,13 @@ export class FormsService {
     revision: number | null,
     dto: UpdateForm,
   ) {
-    // 멤버가 아니면 If-Match보다 먼저 404를 줘서 폼이 있는지 드러내지 않는다
     const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    requireIfMatch(revision);
-    await this.dataSource.transaction(async (tx) => {
-      const form = await lockForm(tx, formId);
-      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
-      // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
-      if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
-        throw new ConflictException({
-          code: 'PUBLISHED_IMMUTABLE',
-          message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
-        });
-      }
-      await assertRevision(tx, form, revision!);
+    await this.editor.edit(user, formId, revision, async (tx) => {
       // 쓰지 않는 표지 정리(FilesService)와 같은 폼 잠금 안이라 확인한 표지가 그 사이 지워지지 않는다
       if (dto.coverFileId && !(await isCoverOf(tx, formId, dto.coverFileId))) {
         throw new BadRequestException('이 폼에 올린 표지가 아닙니다');
       }
-      await tx.update(Form, formId, {
-        ...dto,
-        updatedById: user.id,
-        revision: () => 'revision + 1',
-      });
+      await tx.update(Form, formId, dto);
     });
     return this.load(formId, role);
   }

@@ -18,3 +18,7 @@ export async function isTargeted(
   const student = await tx.findOneBy(RosterStudent, rosterWhere(user));
   return !!student && audience.studentIds.includes(student.id);
 }
+
+/** isTargeted의 대상(a) 조건을 SQL로 쓴 것. 응답 자격은 따로 확인한다. 함께 고친다 */
+export const TARGETED_SQL =
+  "(a.formId IS NULL OR a.type = 'ALL' OR JSON_CONTAINS(a.studentIds, :studentId))";

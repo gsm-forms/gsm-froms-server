@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { classNumSchema, gradeSchema } from '../roster/roster.schema.js';
 import {
   ANONYMITIES,
   RESULT_VISIBILITIES,
@@ -36,19 +37,20 @@ export const settingsSchema = z
   .refine((v) => Object.keys(v).length > 0, '수정할 값이 없습니다');
 export type Settings = z.infer<typeof settingsSchema>;
 
-const grade = z.coerce.number().int().min(1).max(3);
-const classNum = z.coerce.number().int().min(1).max(20);
 const studentId = idParam;
 
 export const audienceSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ALL') }),
   z.strictObject({
     type: z.literal('GRADE'),
-    grades: z.array(grade).min(1).max(3),
+    grades: z.array(gradeSchema).min(1).max(3),
   }),
   z.strictObject({
     type: z.literal('CLASS'),
-    classes: z.array(z.strictObject({ grade, classNum })).min(1).max(60),
+    classes: z
+      .array(z.strictObject({ grade: gradeSchema, classNum: classNumSchema }))
+      .min(1)
+      .max(60),
   }),
   z.strictObject({
     type: z.literal('CUSTOM'),

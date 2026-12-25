@@ -38,7 +38,7 @@ import {
   isClosed,
 } from '../publishing/publishing.rules.js';
 import { Page } from '../http/page.js';
-import { User } from '../users/user.entity.js';
+import type { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
 import { FormDraft } from './form-draft.entity.js';
 import { type Answer, FormResponse } from './form-response.entity.js';
@@ -50,6 +50,7 @@ import {
   editNotAllowed,
   pushHistory,
 } from './responses.rules.js';
+import { lockForSubmission } from './submission-lock.js';
 import type {
   Edit,
   MyResponses,
@@ -170,8 +171,7 @@ export class ResponsesService {
     if (before) return before;
     const created = await this.dataSource
       .transaction(async (tx) => {
-        const form = await this.lockForm(tx, formId);
-        await this.lockUser(tx, user);
+        const form = await lockForSubmission(tx, user, formId);
         await lockCapacities(tx, formId);
         if (await tx.existsBy(CanceledResponse, { id })) {
           throw new ConflictException({
@@ -239,8 +239,7 @@ export class ResponsesService {
   saveDraft(user: User, formId: number, dto: SaveDraft) {
     return this.dataSource
       .transaction(async (tx) => {
-        const form = await this.lockForm(tx, formId);
-        await this.lockUser(tx, user);
+        const form = await lockForSubmission(tx, user, formId);
         await openForm(tx, user, form);
         assertNotVote(form!);
         const mine = { formId, userId: user.id };
@@ -348,8 +347,7 @@ export class ResponsesService {
 
   edit(user: User, formId: number, { answers }: Edit) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await this.lockForm(tx, formId);
-      await this.lockUser(tx, user);
+      const form = await lockForSubmission(tx, user, formId);
       await lockCapacities(tx, formId);
       // 응답자는 최신 버전 화면만 보므로 다시 게시했으면 최신 버전으로 검사한다
       const { content, version } = await openForm(tx, user, form);
@@ -380,8 +378,7 @@ export class ResponsesService {
 
   cancel(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await this.lockForm(tx, formId);
-      await this.lockUser(tx, user);
+      const form = await lockForSubmission(tx, user, formId);
       if (!form) throw formNotFound();
       const status = effectiveStatus(form, new Date());
       if (isClosed(status)) throw formClosed();
@@ -446,23 +443,6 @@ export class ResponsesService {
     return (await tx.existsBy(FormSubmission, { formId, userId: user.id }))
       ? editNotAllowed('익명 비연결 응답은 수정하거나 취소할 수 없습니다')
       : responseNotFound();
-  }
-
-  // 공유 잠금: 제출끼리는 함께 돌고, 상태·설정·대상 변경과 폼 삭제만 기다린다
-  private lockForm(tx: EntityManager, formId: number) {
-    return tx.findOne(Form, {
-      where: { id: formId },
-      lock: { mode: 'pessimistic_read' },
-    });
-  }
-
-  // 한 사람의 임시 저장·제출·수정·취소는 차례로 돈다 (제출 뒤에 임시 저장이 남지 않게)
-  private lockUser(tx: EntityManager, user: User) {
-    return tx.findOne(User, {
-      select: { id: true },
-      where: { id: user.id },
-      lock: { mode: 'pessimistic_write' },
-    });
   }
 
   private key() {

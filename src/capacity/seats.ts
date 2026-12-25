@@ -149,19 +149,22 @@ const noCapacity = (full: OptionSeats[]) =>
   });
 
 /**
- * 반려한 신청을 다시 승인하면 원래 순번으로 돌아온다. 그 사이 찬 자리에서 누가 밀려나거나
- * 대기열 없는 선택지가 넘치면 409. lockCapacities로 잠근 뒤에 부른다
+ * 대기 중인 신청은 승인할 수 없다. 승인 알림이 가도 자리는 대기로 남기 때문이다.
+ * 반려한 신청을 다시 승인하면(reinstating) 원래 순번으로 돌아와 누가 밀려날 때도 409. lockCapacities로 잠근 뒤에 부른다
  */
-export async function assertReinstatable(
+export async function assertApprovable(
   tx: EntityManager,
   formId: number,
   responseId: string,
+  reinstating: boolean,
 ) {
-  const full = (await loadSeats(tx, formId, responseId)).filter((c) => {
-    const at = c.responseIds.indexOf(responseId);
-    const othersFull = c.responseIds.length > c.capacity;
-    return at >= 0 && othersFull && (!c.waitlist || at < c.capacity);
-  });
+  const full = (await loadSeats(tx, formId, responseId)).filter(
+    (c) =>
+      seatOf(c, responseId)?.status === 'WAITING' ||
+      (reinstating &&
+        c.responseIds.includes(responseId) &&
+        c.responseIds.length > c.capacity),
+  );
   if (full.length) throw noCapacity(full);
 }
 

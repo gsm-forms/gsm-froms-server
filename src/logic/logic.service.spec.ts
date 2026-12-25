@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm';
 import type { User } from '../users/user.entity.js';
-import type { QuestionsService } from '../questions/questions.service.js';
+import type { FormEditor } from '../forms/form-editor.service.js';
 import { LogicRule } from './logic-rule.entity.js';
 import { assertNotReferenced } from './logic.rules.js';
 import { LogicService } from './logic.service.js';
@@ -29,7 +29,7 @@ function setup(rules: SaveLogic['rules']) {
   const edit = vi.fn((...a: unknown[]) =>
     (a[3] as (t: EntityManager) => unknown)(tx as unknown as EntityManager),
   );
-  const service = new LogicService({ edit } as unknown as QuestionsService);
+  const service = new LogicService({ edit } as unknown as FormEditor);
   return { tx, edit, run: () => service.save({} as User, 7, 3, { rules }) };
 }
 

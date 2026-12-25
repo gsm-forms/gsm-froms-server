@@ -27,11 +27,15 @@ import {
   type ResultVisibility,
   resultVisibilitySchema,
 } from './results.schema.js';
+import { ExportsService } from './exports.service.js';
 import { ResultsService } from './results.service.js';
 
 @Controller('forms/:formId')
 export class ResultsController {
-  constructor(private readonly results: ResultsService) {}
+  constructor(
+    private readonly results: ResultsService,
+    private readonly exports: ExportsService,
+  ) {}
 
   @Get('responses')
   list(
@@ -111,7 +115,7 @@ export class ResultsController {
     @Param('formId', { schema: formIdSchema }) formId: number,
     @Body({ schema: createExportSchema }) body: CreateExport,
   ) {
-    return this.results.createExport(user, formId, body);
+    return this.exports.create(user, formId, body);
   }
 
   @Get('exports/:exportId')
@@ -121,7 +125,7 @@ export class ResultsController {
     @Param('exportId', { schema: exportIdSchema }) exportId: string,
   ) {
     return {
-      ...(await this.results.exportStatus(user, formId, exportId)),
+      ...(await this.exports.status(user, formId, exportId)),
       downloadUrl: `/api/v1/forms/${formId}/exports/${exportId}/file`,
     };
   }
@@ -134,11 +138,7 @@ export class ResultsController {
     @Param('exportId', { schema: exportIdSchema }) exportId: string,
     @Res() res: Response,
   ) {
-    const { filename, body } = await this.results.exportFile(
-      user,
-      formId,
-      exportId,
-    );
+    const { filename, body } = await this.exports.file(user, formId, exportId);
     res.setHeader('Cache-Control', 'no-store');
     res.attachment(filename).send(body);
   }
