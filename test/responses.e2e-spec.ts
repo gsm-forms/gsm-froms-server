@@ -363,6 +363,8 @@ describe('Responses (e2e)', () => {
         formId,
         formTitle: '게시 폼',
         status: 'PUBLISHED',
+        closeAt: null,
+        owner: { name: expect.any(String) },
       }),
     );
 
@@ -376,7 +378,13 @@ describe('Responses (e2e)', () => {
     await status(formId, { action: 'CLOSE' }).expect(200);
     await call('put', path).send({ answers }).expect(410);
     await call('delete', path).expect(410);
-    await call('get', path).expect(200);
+    const closed = await call('get', path).expect(200);
+    expect(closed.body.data).toMatchObject({
+      title: '게시 폼',
+      sections: [expect.anything()],
+      questions: [{ id: body.answers[0].questionId }],
+      logic: [],
+    });
   });
 
   it('수정을 허용하지 않거나 익명 비연결이면 고칠 수 없다', async () => {
