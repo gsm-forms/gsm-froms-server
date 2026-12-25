@@ -36,12 +36,13 @@ export class TemplatesService {
     private readonly disk: StorageDisk,
   ) {}
 
-  list(user: User) {
-    return this.dataSource.getRepository(Template).find({
+  async list(user: User) {
+    const rows = await this.dataSource.getRepository(Template).find({
       select: { id: true, name: true, createdAt: true },
       where: { ownerId: user.id },
       order: { createdAt: 'DESC', id: 'DESC' },
     });
+    return rows.map(({ id, name, createdAt }) => ({ id, name, createdAt }));
   }
 
   async save(user: User, formId: number, { name }: SaveTemplate) {

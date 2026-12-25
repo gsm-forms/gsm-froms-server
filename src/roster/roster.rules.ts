@@ -17,7 +17,11 @@ export function rosterStatus(
 /** LIKE의 와일드카드를 글자 그대로 찾도록 이스케이프 */
 export const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&');
 
-/** 사용자별 호출 제한. 인스턴스가 하나라 메모리에 둔다 (shortcut: 인스턴스를 늘리면 DB·Redis로 옮긴다) */
+/**
+ * 사용자별 호출 제한. 인스턴스가 하나라 메모리에 둔다 (shortcut: 인스턴스를 늘리면 DB·Redis로 옮긴다).
+ * `@nestjs/throttler`는 IP 기준이라 사용자 기준 가드를 따로 만들어야 해서, 학생 검색 한 곳만 쓰는 지금은 쓰지 않는다.
+ * 제한할 라우트가 늘면 바꾼다
+ */
 export class RateLimiter {
   private readonly hits = new Map<number, number[]>();
 

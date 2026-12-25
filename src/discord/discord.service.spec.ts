@@ -1,3 +1,5 @@
+import type { OidcService } from '@nestjs/authentication';
+import { UnauthorizedException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Lock, Locks } from '@nestjs/locks';
 import type { Repository } from 'typeorm';
@@ -34,7 +36,11 @@ describe('DiscordService', () => {
     findOneBy: vi.fn(),
   };
   const fetchMock = vi.fn<() => Promise<Response>>();
-  const service = (values = env, locks = {} as Locks) =>
+  const service = (
+    values = env,
+    locks = {} as Locks,
+    oidc = {} as OidcService,
+  ) =>
     new DiscordService(
       links as unknown as Repository<DiscordLink>,
       {} as Repository<OidcState>,
@@ -45,6 +51,7 @@ describe('DiscordService', () => {
       {
         settings: async () => ({ inApp: true, discordDm: false }),
       } as unknown as NotificationsService,
+      oidc,
     );
   const duplicate = Object.assign(new Error(), { code: 'ER_DUP_ENTRY' });
 
@@ -122,6 +129,26 @@ describe('DiscordService', () => {
       linked: true,
       inGuild: null,
       dmEnabled: false,
+    });
+  });
+
+  it('연동 완료의 401은 로그아웃으로 보이지 않게 400으로 바꾼다', async () => {
+    const locks = {
+      withLock: (_: string, run: (lock: object) => unknown) => run({}),
+    } as unknown as Locks;
+    const oidc = {
+      finish: async () => {
+        throw new UnauthorizedException();
+      },
+    } as unknown as OidcService;
+    await expect(
+      service(env, locks, oidc).finishLink(student as User, {
+        code: 'c',
+        state: 's',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'OAUTH_FAILED' },
     });
   });
 

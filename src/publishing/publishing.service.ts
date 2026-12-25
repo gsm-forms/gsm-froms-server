@@ -261,7 +261,10 @@ export class PublishingService {
     return rows.map(({ version, publishedAt, publishedBy }) => ({
       version,
       publishedAt,
-      publishedBy,
+      publishedBy: publishedBy && {
+        id: publishedBy.id,
+        name: publishedBy.name,
+      },
       responseCount: countOf.get(version) ?? 0,
     }));
   }
