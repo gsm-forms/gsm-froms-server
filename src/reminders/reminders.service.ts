@@ -39,6 +39,7 @@ import type {
   ListRecipients,
   Schedule,
 } from './reminders.schema.js';
+import { isDuplicateEntry } from '../config/db.js';
 
 /** 지금 응답을 받는 폼인지 확인한다 */
 function assertOpen(form: Form) {
@@ -101,7 +102,7 @@ export class RemindersService {
       })
       .catch((error: unknown) => {
         // 같은 키의 동시 요청이 먼저 저장했다
-        if ((error as { code?: string }).code !== 'ER_DUP_ENTRY') throw error;
+        if (!isDuplicateEntry(error)) throw error;
       });
     return (await receipt())!;
   }

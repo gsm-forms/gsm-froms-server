@@ -22,6 +22,7 @@ import { ineligibleReason } from '../users/profile.js';
 import type { User } from '../users/user.entity.js';
 import { DiscordLink } from './discord-link.entity.js';
 import { DISCORD_PROVIDER } from './discord.provider.js';
+import { isDuplicateEntry } from '../config/db.js';
 
 const upstreamError = (message = 'Discord 서버 참여를 확인하지 못했습니다') =>
   new BadGatewayException(message);
@@ -134,7 +135,7 @@ export class DiscordService {
       const { affected } = await this.links.update({ userId }, values);
       if (!affected) await this.links.insert({ userId, ...values });
     } catch (error) {
-      if ((error as { code?: string }).code !== 'ER_DUP_ENTRY') throw error;
+      if (!isDuplicateEntry(error)) throw error;
       // 같은 사용자의 동시 콜백이 먼저 저장했으면 성공이다
       if (await this.links.existsBy({ userId, discordId })) return;
       throw new ConflictException({

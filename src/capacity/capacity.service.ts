@@ -6,12 +6,11 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ApplicationReview } from '../applications/application-review.entity.js';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { Question } from '../questions/question.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
-import { ResponsesService } from '../responses/responses.service.js';
 import type { User } from '../users/user.entity.js';
 import type { SetCapacity } from './capacity.schema.js';
 import { OptionCapacity } from './option-capacity.entity.js';
@@ -22,6 +21,8 @@ import {
   loadResponses,
   seatOf,
 } from './seats.js';
+import { lockForm } from '../forms/form-edit.js';
+import { openForm } from '../publishing/open-form.js';
 
 const toView = (optionId: string, capacity: number, count: number) => ({
   optionId,
@@ -35,7 +36,6 @@ export class CapacityService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
-    private readonly responses: ResponsesService,
   ) {}
 
   /** 폼 멤버, 이미 낸 학생(마감 뒤에도 자기 순번을 본다), 지금 응답할 수 있는 학생 */
@@ -50,7 +50,7 @@ export class CapacityService {
         !(await tx.existsBy(FormMember, { formId, userId: user.id }))
       ) {
         const form = await tx.findOneBy(Form, { id: formId });
-        await this.responses.open(tx, user, form);
+        await openForm(tx, user, form);
       }
       return (await loadSeats(tx, formId)).map((c) => ({
         ...toView(c.optionId, c.capacity, c.responseIds.length),
@@ -63,11 +63,7 @@ export class CapacityService {
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {
       // 폼을 잠가 진행 중인 제출(공유 잠금)이 끝난 뒤에 센다
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      const form = await lockForm(tx, formId);
       // 선택지별 정확한 인원이 드러나므로 실명 폼에만 둔다
       if (form.anonymity !== 'NAMED') {
         throw new ForbiddenException({

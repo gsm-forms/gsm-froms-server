@@ -5,9 +5,12 @@ import { FormVersion } from '../publishing/form-version.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
-import type { ResponsesService } from '../responses/responses.service.js';
 import type { User } from '../users/user.entity.js';
 import { VotesService } from './votes.service.js';
+
+vi.mock('../publishing/open-form.js', () => ({
+  openForm: async () => ({ content: content('a', 'b'), version: 2 }),
+}));
 
 const user = { id: 1 } as User;
 const content = (...ids: string[]) => ({
@@ -52,9 +55,6 @@ function setup(form: object, existing: unknown[] = []) {
       transaction: async (fn: (t: unknown) => unknown) => fn(tx),
     } as unknown as DataSource,
     { requireIn: vi.fn() } as unknown as FormAccess,
-    {
-      open: async () => ({ content: content('a', 'b'), version: 2 }),
-    } as unknown as ResponsesService,
   );
   return { service, tx };
 }

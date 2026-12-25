@@ -1,7 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
-  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,16 +25,12 @@ import type { Env } from '../config/env.schema.js';
 import { attachFiles } from '../files/attach-files.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
-import {
-  FormVersion,
-  type VersionContent,
-} from '../publishing/form-version.entity.js';
+import { type VersionContent } from '../publishing/form-version.entity.js';
 import {
   effectiveStatus,
   formClosed,
   isClosed,
 } from '../publishing/publishing.rules.js';
-import { isTargeted } from '../publishing/targeted.js';
 import { Page } from '../http/page.js';
 import { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
@@ -44,6 +38,7 @@ import { FormDraft } from './form-draft.entity.js';
 import { type Answer, FormResponse } from './form-response.entity.js';
 import { FormSubmission } from './form-submission.entity.js';
 import {
+  alreadySubmitted,
   assertEditable,
   checkAnswers,
   editNotAllowed,
@@ -55,14 +50,10 @@ import type {
   SaveDraft,
   Submit,
 } from './responses.schema.js';
+import { openForm } from '../publishing/open-form.js';
+import { isDuplicateEntry } from '../config/db.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export const alreadySubmitted = () =>
-  new ConflictException({
-    code: 'ALREADY_SUBMITTED',
-    message: '이미 제출한 폼입니다',
-  });
 
 // 투표는 바꿀 수 없어야 해서 취소·수정이 되는 일반 응답으로는 받지 않는다
 const assertNotVote = (form: Form) => {
@@ -76,10 +67,6 @@ const assertNotVote = (form: Form) => {
 
 const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
 const draftCutoff = () => new Date(Date.now() - DRAFT_TTL);
-
-const isDuplicate = (error: unknown) =>
-  (error as { driverError?: { code?: string } }).driverError?.code ===
-  'ER_DUP_ENTRY';
 
 const draftConflict = () =>
   new ConflictException({
@@ -114,7 +101,7 @@ export class ResponsesService {
   respondForm(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.findOneBy(Form, { id: formId });
-      const { content, version } = await this.open(tx, user, form);
+      const { content, version } = await openForm(tx, user, form);
       const submitted = await tx.existsBy(FormSubmission, {
         formId,
         userId: user.id,
@@ -180,7 +167,7 @@ export class ResponsesService {
             message: '취소한 제출입니다. 새로 제출해 주세요',
           });
         }
-        const { content, version } = await this.open(tx, user, form);
+        const { content, version } = await openForm(tx, user, form);
         assertNotVote(form!);
         // 낸 사람에게는 버전·답 오류보다 먼저 알린다
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
@@ -210,7 +197,7 @@ export class ResponsesService {
         return toReceipt(response);
       })
       .catch((error: unknown) => {
-        if (!isDuplicate(error)) throw error;
+        if (!isDuplicateEntry(error)) throw error;
         return null;
       });
     if (created) return created;
@@ -222,7 +209,7 @@ export class ResponsesService {
 
   draft(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
-      await this.open(tx, user, await tx.findOneBy(Form, { id: formId }));
+      await openForm(tx, user, await tx.findOneBy(Form, { id: formId }));
       const found = await tx.findOneBy(FormDraft, {
         formId,
         userId: user.id,
@@ -242,7 +229,7 @@ export class ResponsesService {
       .transaction(async (tx) => {
         const form = await this.lockForm(tx, formId);
         await this.lockUser(tx, user);
-        await this.open(tx, user, form);
+        await openForm(tx, user, form);
         assertNotVote(form!);
         const mine = { formId, userId: user.id };
         if (await tx.existsBy(FormSubmission, mine)) throw alreadySubmitted();
@@ -276,7 +263,7 @@ export class ResponsesService {
         return { draftVersion, savedAt: next.savedAt };
       })
       .catch((error: unknown) => {
-        throw isDuplicate(error) ? draftConflict() : error;
+        throw isDuplicateEntry(error) ? draftConflict() : error;
       });
   }
 
@@ -335,7 +322,7 @@ export class ResponsesService {
       await this.lockUser(tx, user);
       await lockCapacities(tx, formId);
       // 응답자는 최신 버전 화면만 보므로 다시 게시했으면 최신 버전으로 검사한다
-      const { content, version } = await this.open(tx, user, form);
+      const { content, version } = await openForm(tx, user, form);
       assertEditable(form!, new Date());
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
@@ -450,31 +437,5 @@ export class ResponsesService {
 
   private key() {
     return this.config.get('TOKEN_ENCRYPTION_KEY', { infer: true });
-  }
-
-  /** 지금 이 사용자가 응답할 수 있는 폼인지 확인하고 최신 게시 버전을 돌려준다 */
-  async open(tx: EntityManager, user: User, form: Form | null) {
-    if (!form) throw formNotFound();
-    const latest = await tx.findOne(FormVersion, {
-      where: { formId: form.id },
-      order: { version: 'DESC' },
-    });
-    const status = effectiveStatus(form, new Date());
-    // 게시한 적 없는 폼은 있는지도 알려주지 않는다
-    if (!latest || status === 'DRAFT') throw formNotFound();
-    if (isClosed(status)) throw formClosed();
-    if (status !== 'PUBLISHED') {
-      throw new HttpException(
-        { code: 'FORM_NOT_OPEN', message: '아직 응답을 받지 않는 폼입니다' },
-        423,
-      );
-    }
-    if (!(await isTargeted(tx, user, form.id))) {
-      throw new ForbiddenException({
-        code: 'NOT_ELIGIBLE',
-        message: '이 폼의 응답 대상이 아닙니다',
-      });
-    }
-    return latest;
   }
 }

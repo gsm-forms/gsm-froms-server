@@ -1,8 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  HttpException,
-  HttpStatus,
   Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -20,6 +18,8 @@ import { type FormRole, FormMember } from './form-member.entity.js';
 import { Form } from './form.entity.js';
 import { toCreated, toDetail, toSummary } from './form.view.js';
 import type { CreateForm, ListForms, UpdateForm } from './forms.schema.js';
+import { assertRevision, lockForm, requireIfMatch } from './form-edit.js';
+import { escapeLike } from '../config/db.js';
 
 @Injectable()
 export class FormsService {
@@ -61,7 +61,7 @@ export class FormsService {
     if (status) qb.andWhere('f.status = :status', { status });
     if (keyword) {
       qb.andWhere('f.title LIKE :keyword', {
-        keyword: `%${keyword.replace(/[\\%_]/g, '\\$&')}%`,
+        keyword: `%${escapeLike(keyword)}%`,
       });
     }
     const [rows, totalCount] = await qb
@@ -91,21 +91,9 @@ export class FormsService {
   ) {
     // 멤버가 아니면 If-Match보다 먼저 404를 줘서 폼이 있는지 드러내지 않는다
     const role = await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    if (revision === null) {
-      throw new HttpException(
-        {
-          code: 'PRECONDITION_REQUIRED',
-          message: 'If-Match 헤더에 GET으로 받은 ETag가 필요합니다',
-        },
-        HttpStatus.PRECONDITION_REQUIRED,
-      );
-    }
+    requireIfMatch(revision);
     await this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      const form = await lockForm(tx, formId);
       await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       // 제목·설명도 게시 버전에 들어가므로 질문 편집(QuestionsService.edit)처럼 DRAFT·PAUSED에서만 고친다
       if (form.status !== 'DRAFT' && form.status !== 'PAUSED') {
@@ -114,13 +102,7 @@ export class FormsService {
           message: '게시된 폼은 일시정지한 뒤에 고칠 수 있습니다',
         });
       }
-      if (form.revision !== revision) {
-        throw new ConflictException({
-          code: 'REVISION_CONFLICT',
-          message:
-            '다른 곳에서 먼저 수정했습니다. 새로 불러온 뒤 다시 시도하세요',
-        });
-      }
+      assertRevision(form, revision!);
       // 쓰지 않는 표지 정리(FilesService)와 같은 폼 잠금 안이라 확인한 표지가 그 사이 지워지지 않는다
       if (dto.coverFileId && !(await isCoverOf(tx, formId, dto.coverFileId))) {
         throw new BadRequestException('이 폼에 올린 표지가 아닙니다');

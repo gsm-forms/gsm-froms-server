@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
 import { REPORT_REASONS, REPORT_STATUSES } from './form-report.entity.js';
+import { idParam } from '../http/id.js';
 
 export const createReportSchema = z.strictObject({
   reason: z.enum(REPORT_REASONS),
@@ -14,7 +15,7 @@ export const listReportsSchema = z.object({
 });
 export type ListReports = z.infer<typeof listReportsSchema>;
 
-export const reportIdSchema = z.coerce.number().int().min(1).max(4294967295);
+export const reportIdSchema = idParam;
 
 export const handleReportSchema = z.strictObject({
   action: z.enum(['SUSPEND_FORM', 'DISMISS']),

@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { idParam } from '../http/id.js';
 
 const title = z.string().trim().min(1).max(120);
 
-export const templateIdSchema = z.coerce.number().int().min(1).max(4294967295);
+export const templateIdSchema = idParam;
 
 export const saveTemplateSchema = z.strictObject({ name: title });
 export type SaveTemplate = z.infer<typeof saveTemplateSchema>;

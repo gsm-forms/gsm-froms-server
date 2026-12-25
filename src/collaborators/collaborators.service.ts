@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, type EntityManager, In } from 'typeorm';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -24,6 +24,7 @@ import {
   FormInvitation,
   type InvitationStatus,
 } from './form-invitation.entity.js';
+import { lockForm } from '../forms/form-edit.js';
 
 const ACTIVE: InvitationStatus[] = ['PENDING', 'ACCEPTED'];
 
@@ -245,11 +246,7 @@ export class CollaboratorsService {
     work: (tx: EntityManager, form: Form) => Promise<T>,
   ) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!form) throw formNotFound();
+      const form = await lockForm(tx, formId);
       return work(tx, form);
     });
   }

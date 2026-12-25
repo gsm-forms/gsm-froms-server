@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { pageQuery } from '../http/page.js';
 import { RECIPIENT_STATUSES } from './reminder-recipient.entity.js';
+import { idParam } from '../http/id.js';
 
-export const campaignIdSchema = z.coerce.number().int().min(1).max(4294967295);
+export const campaignIdSchema = idParam;
 
 export const sendSchema = z.strictObject({ confirm: z.literal(true) });
 

@@ -1,9 +1,11 @@
 import type { DataSource } from 'typeorm';
 import type { FormAccess } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
-import type { ResponsesService } from '../responses/responses.service.js';
+import { openForm } from '../publishing/open-form.js';
 import type { User } from '../users/user.entity.js';
 import { SlotsService } from './slots.service.js';
+
+vi.mock('../publishing/open-form.js', () => ({ openForm: vi.fn() }));
 
 const user = { id: 1 } as User;
 const slot = {
@@ -22,13 +24,12 @@ function setup(existing: unknown[]) {
     save: vi.fn().mockResolvedValue({ id: 5 }),
   };
   const access = { require: vi.fn(), requireIn: vi.fn() };
-  const open = vi.fn();
+  const open = vi.mocked(openForm).mockReset();
   const service = new SlotsService(
     {
       transaction: (fn: (t: unknown) => unknown) => fn(tx),
     } as unknown as DataSource,
     access as unknown as FormAccess,
-    { open } as unknown as ResponsesService,
   );
   return { service, tx, access, open };
 }

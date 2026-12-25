@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { QUESTION_TYPES } from './question.entity.js';
+import { idParam } from '../http/id.js';
 
-const id = z.coerce.number().int().min(1).max(4294967295);
+const id = idParam;
 export const sectionIdSchema = id;
 export const questionIdSchema = id;
 

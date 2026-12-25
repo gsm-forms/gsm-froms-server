@@ -8,6 +8,7 @@ import type {
   ListNotifications,
   UpdateSettings,
 } from './notifications.schema.js';
+import { isDuplicateEntry } from '../config/db.js';
 
 export type NewNotification = Pick<
   Notification,
@@ -35,7 +36,7 @@ export class NotificationsService {
       if (!(await this.settings(notification.userId)).inApp) return;
       await this.notifications.insert(notification);
     } catch (error) {
-      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') return;
+      if (isDuplicateEntry(error)) return;
       this.logger.error(`알림 저장 실패: ${notification.type}`, error);
     }
   }
