@@ -27,6 +27,7 @@ import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { targetStudents } from '../publishing/target-students.js';
 import { lastDmStatuses } from '../reminders/last-dm-status.js';
+import type { RosterStudent } from '../roster/roster-student.entity.js';
 import { rosterState, rosterUnverified } from '../roster/roster-state.js';
 import type { User } from '../users/user.entity.js';
 import { toCsv, toTable, toXlsx } from './export.rules.js';
@@ -92,6 +93,35 @@ const toRow = (
   submittedAt,
   answers,
 });
+
+/** 반별 대상·제출 인원. 익명 폼(submitted가 null)은 반별 제출 수로 낸 사람이 좁혀지므로 대상만 센다 */
+const classCounts = (
+  targets: RosterStudent[],
+  submitted: Set<number> | null,
+) => {
+  const classes = new Map<
+    string,
+    {
+      grade: number | null;
+      classNum: number | null;
+      targetCount: number;
+      submittedCount: number | null;
+    }
+  >();
+  for (const { id, grade, classNum } of targets) {
+    const key = `${grade}-${classNum}`;
+    const row = classes.get(key) ?? {
+      grade,
+      classNum,
+      targetCount: 0,
+      submittedCount: submitted && 0,
+    };
+    row.targetCount++;
+    if (submitted?.has(id)) row.submittedCount!++;
+    classes.set(key, row);
+  }
+  return [...classes.values()];
+};
 
 @Injectable()
 export class ResultsService {
@@ -167,16 +197,16 @@ export class ResultsService {
       if (!roster.syncedAt) throw rosterUnverified();
       const targets = await targetStudents(tx, formId);
       // 익명 폼은 대상을 좁혀 가며 누가 냈는지 알아낼 수 있어, 대상과 대조하지 않고 전체 제출 수만 쓴다
-      let submittedCount: number;
-      if (form.anonymity === 'NAMED') {
-        const submitted = new Set(await submittedStudentIds(tx, formId));
-        submittedCount = targets.filter((s) => submitted.has(s.id)).length;
-      } else {
-        submittedCount = Math.min(
-          await tx.countBy(FormSubmission, { formId }),
-          targets.length,
-        );
-      }
+      const submitted =
+        form.anonymity === 'NAMED'
+          ? new Set(await submittedStudentIds(tx, formId))
+          : null;
+      const submittedCount = submitted
+        ? targets.filter((s) => submitted.has(s.id)).length
+        : Math.min(
+            await tx.countBy(FormSubmission, { formId }),
+            targets.length,
+          );
       const linked = await linkedStudents(tx);
       const discordLinkedCount = targets.filter((s) => linked.has(s.id)).length;
       return {
@@ -185,6 +215,7 @@ export class ResultsService {
         notSubmittedCount: targets.length - submittedCount,
         discordLinkedCount,
         notLinkedCount: targets.length - discordLinkedCount,
+        classes: classCounts(targets, submitted),
         rosterSyncedAt: roster.syncedAt,
         rosterStatus: roster.status,
       };

@@ -190,6 +190,10 @@ describe('Results (e2e)', () => {
       notSubmittedCount: 1,
       discordLinkedCount: 1,
       notLinkedCount: 1,
+      classes: [
+        { grade: 1, classNum: 1, targetCount: 1, submittedCount: 1 },
+        { grade: 2, classNum: 1, targetCount: 1, submittedCount: 0 },
+      ],
       rosterStatus: 'VERIFIED',
     });
     const missing = await results(formId, 'non-submitters').expect(200);
@@ -231,6 +235,9 @@ describe('Results (e2e)', () => {
       .expect(200);
     const state = await results(formId, 'submission-status').expect(200);
     expect(state.body.data.submittedCount).toBe(1);
+    expect(state.body.data.classes).toEqual([
+      { grade: 2, classNum: 1, targetCount: 1, submittedCount: null },
+    ]);
   });
 
   it('역할에 따라 막는다', async () => {
