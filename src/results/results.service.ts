@@ -13,6 +13,7 @@ import {
   type EntityManager,
   IsNull,
   LessThanOrEqual,
+  MoreThanOrEqual,
   Not,
 } from 'typeorm';
 import { linkedStudents } from '../discord/linked-students.js';
@@ -32,7 +33,12 @@ import { rosterState, rosterUnverified } from '../roster/roster-state.js';
 import type { User } from '../users/user.entity.js';
 import { toCsv, toTable, toXlsx } from './export.rules.js';
 import { ResultExport } from './result-export.entity.js';
-import { matchesSearch, MIN_GROUP, statistics } from './results.rules.js';
+import {
+  kstDayStart,
+  matchesSearch,
+  MIN_GROUP,
+  statistics,
+} from './results.rules.js';
 import type {
   CreateExport,
   ListResponses,
@@ -177,8 +183,8 @@ export class ResultsService {
 
   async statistics(user: User, formId: number) {
     const role = await this.access.require(formId, user);
-    return this.dataSource.transaction(async (tx) =>
-      statistics(
+    return this.dataSource.transaction(async (tx) => ({
+      ...statistics(
         await tx.findBy(FormVersion, { formId }),
         await tx.find(FormResponse, {
           select: { version: true, answers: true },
@@ -186,7 +192,11 @@ export class ResultsService {
         }),
         role === 'OWNER' || role === 'RESULT_MANAGER',
       ),
-    );
+      todayResponses: await tx.countBy(FormResponse, {
+        formId,
+        submittedAt: MoreThanOrEqual(kstDayStart(new Date())),
+      }),
+    }));
   }
 
   async submissionStatus(user: User, formId: number) {

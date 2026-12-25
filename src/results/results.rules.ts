@@ -244,3 +244,10 @@ export function statistics(
     }),
   };
 }
+
+const DAY = 24 * 3_600_000;
+const KST = 9 * 3_600_000;
+
+/** 한국 시간으로 now가 속한 날의 0시 */
+export const kstDayStart = (now: Date) =>
+  new Date(Math.floor((now.getTime() + KST) / DAY) * DAY - KST);

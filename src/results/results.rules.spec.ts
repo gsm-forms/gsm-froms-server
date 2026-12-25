@@ -1,5 +1,5 @@
 import type { VersionContent } from '../publishing/form-version.entity.js';
-import { matchesSearch, statistics } from './results.rules.js';
+import { matchesSearch, statistics, kstDayStart } from './results.rules.js';
 
 const question = (id: number, type: string) => ({
   id,
@@ -195,4 +195,10 @@ describe('matchesSearch', () => {
     ).toBe(false);
     expect(matchesSearch(content, answers, { questionId: 3 })).toBe(false);
   });
+});
+
+it('kstDayStart는 KST 0시에 날짜가 바뀐다', () => {
+  const start = (iso: string) => kstDayStart(new Date(iso)).toISOString();
+  expect(start('2026-12-24T14:59:59.999Z')).toBe('2026-12-23T15:00:00.000Z');
+  expect(start('2026-12-24T15:00:00.000Z')).toBe('2026-12-24T15:00:00.000Z');
 });

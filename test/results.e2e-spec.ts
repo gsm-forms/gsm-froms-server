@@ -181,6 +181,7 @@ describe('Results (e2e)', () => {
     const stats = await results(formId, 'statistics').expect(200);
     expect(stats.body.data).toMatchObject({
       totalResponses: 1,
+      todayResponses: 1,
       questions: [{ answeredCount: 1, hidden: true }],
     });
     const state = await results(formId, 'submission-status').expect(200);
