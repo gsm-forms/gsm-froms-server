@@ -10,10 +10,15 @@ import { DataSource, type EntityManager, In } from 'typeorm';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
-import { isSameStudent, rosterWhere } from '../roster/roster-match.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import {
+  isSameStudent,
+  ROSTER_JOIN,
+  rosterWhere,
+} from '../roster/roster-match.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
-import type { User } from '../users/user.entity.js';
+import { User } from '../users/user.entity.js';
 import type { ChangeRole, Invite } from './collaborators.schema.js';
 import {
   FormInvitation,
@@ -40,6 +45,7 @@ export class CollaboratorsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly access: FormAccess,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(user: User, formId: number) {
@@ -54,7 +60,7 @@ export class CollaboratorsService {
 
   async invite(user: User, formId: number, { studentId, role }: Invite) {
     await this.access.require(formId, user, 'OWNER');
-    return this.locked(formId, async (tx) => {
+    const invited = await this.locked(formId, async (tx, form) => {
       const student = await tx.findOneBy(RosterStudent, {
         id: studentId,
         active: true,
@@ -81,8 +87,27 @@ export class CollaboratorsService {
         role,
         status: 'PENDING',
       });
-      return { id, status: 'PENDING' };
+      // 아직 로그인한 적 없는 학생은 계정이 없어 알림 없이 받은 초대 목록에서만 본다
+      const accounts = await tx
+        .createQueryBuilder(User, 'u')
+        .innerJoin(RosterStudent, 'r', ROSTER_JOIN)
+        .where('r.id = :studentId', { studentId })
+        .getMany();
+      return { id, formTitle: form.title, accounts };
     });
+    for (const account of invited.accounts) {
+      if (ineligibleReason(account)) continue;
+      await this.notifications.notify({
+        userId: account.id,
+        type: 'COLLABORATOR_INVITED',
+        title: '공동작업에 초대받았어요',
+        body: `'${invited.formTitle}' 폼의 공동작업 초대가 도착했어요.`,
+        link: null,
+        // 다시 초대하면 같은 행을 되살리므로 시각으로 구분한다
+        dedupeKey: `invite:${invited.id}:${Date.now()}`,
+      });
+    }
+    return { id: invited.id, status: 'PENDING' };
   }
 
   async changeRole(
@@ -215,14 +240,17 @@ export class CollaboratorsService {
   }
 
   // 같은 폼의 초대 변경은 폼 행 잠금으로 한 줄로 세운다. 수락과 회수가 겹쳐 권한이 남지 않게 한다
-  private locked<T>(formId: number, work: (tx: EntityManager) => Promise<T>) {
+  private locked<T>(
+    formId: number,
+    work: (tx: EntityManager, form: Form) => Promise<T>,
+  ) {
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.findOne(Form, {
         where: { id: formId },
         lock: { mode: 'pessimistic_write' },
       });
       if (!form) throw formNotFound();
-      return work(tx);
+      return work(tx, form);
     });
   }
 }

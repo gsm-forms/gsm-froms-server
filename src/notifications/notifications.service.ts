@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Page } from '../http/page.js';
@@ -16,6 +16,8 @@ export type NewNotification = Pick<
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @InjectRepository(Notification)
     private readonly notifications: Repository<Notification>,
@@ -23,13 +25,18 @@ export class NotificationsService {
     private readonly settingRows: Repository<NotificationSetting>,
   ) {}
 
-  /** 알림함에 남긴다. 수신을 껐거나 같은 dedupeKey가 이미 있으면 아무것도 하지 않는다 */
+  /**
+   * 알림함에 남긴다. 수신을 껐거나 같은 dedupeKey가 이미 있으면 아무것도 하지 않는다.
+   * 본 작업이 저장된 뒤에 부르므로 실패해도 던지지 않고 기록만 한다
+   */
   async notify(notification: NewNotification): Promise<void> {
-    if (!(await this.settings(notification.userId)).inApp) return;
+    // shortcut: 실패한 알림은 다시 보내지 않는다. 유실이 문제되면 @nestjs/outbox로 옮긴다
     try {
+      if (!(await this.settings(notification.userId)).inApp) return;
       await this.notifications.insert(notification);
     } catch (error) {
-      if ((error as { code?: string }).code !== 'ER_DUP_ENTRY') throw error;
+      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') return;
+      this.logger.error(`알림 저장 실패: ${notification.type}`, error);
     }
   }
 

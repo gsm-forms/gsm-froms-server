@@ -206,6 +206,11 @@ describe('Applications (e2e)', () => {
       decision: 'REJECT',
       reason: '보완 필요',
     }).expect(200);
+    const inbox = await call('get', '/notifications?size=2').expect(200);
+    expect(inbox.body.data).toMatchObject([
+      { type: 'APPLICATION_REJECTED' },
+      { type: 'APPLICATION_APPROVED' },
+    ]);
     await edit('또 바꾼 답');
     expect(await statuses()).toEqual(['REJECTED']);
     await call('delete', `/forms/${formId}/responses/me`).expect(204);
