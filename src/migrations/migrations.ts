@@ -24,6 +24,7 @@ import { VoteMode1798400000000 } from './1798400000000-VoteMode.js';
 import { UserStudentId1798500000000 } from './1798500000000-UserStudentId.js';
 import { CanceledApplications1798600000000 } from './1798600000000-CanceledApplications.js';
 import { ExportSnapshot1798700000000 } from './1798700000000-ExportSnapshot.js';
+import { ReminderSentAt1798800000000 } from './1798800000000-ReminderSentAt.js';
 
 // 새 마이그레이션을 만들면 여기에 순서대로 추가한다 (glob을 쓰지 않는 이유는 config/typeorm.options.ts 참고)
 export const migrations = [
@@ -53,4 +54,5 @@ export const migrations = [
   UserStudentId1798500000000,
   CanceledApplications1798600000000,
   ExportSnapshot1798700000000,
+  ReminderSentAt1798800000000,
 ];
