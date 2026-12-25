@@ -25,5 +25,5 @@ export function setupApp(app: INestApplication): void {
     (req: express.Request, res: express.Response, next: express.NextFunction) =>
       answersJson(req, res, next),
   );
-  setupSwagger(app);
+  setupSwagger(app, frontend);
 }

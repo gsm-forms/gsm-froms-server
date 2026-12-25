@@ -24,9 +24,17 @@ import {
 import { lockForm } from '../forms/form-edit.js';
 import { openForm } from '../publishing/open-form.js';
 
-const toView = (optionId: string, capacity: number, count: number) => ({
+const toView = (
+  {
+    optionId,
+    capacity,
+    waitlist,
+  }: Pick<OptionCapacity, 'optionId' | 'capacity' | 'waitlist'>,
+  count: number,
+) => ({
   optionId,
   capacity,
+  waitlist,
   taken: Math.min(count, capacity),
   waiting: Math.max(count - capacity, 0),
 });
@@ -55,7 +63,7 @@ export class CapacityService {
         }
       }
       return (await loadSeats(tx, formId)).map((c) => ({
-        ...toView(c.optionId, c.capacity, c.responseIds.length),
+        ...toView(c, c.responseIds.length),
         mine: seatOf(c, mine?.id),
       }));
     });
@@ -98,7 +106,7 @@ export class CapacityService {
         });
       }
       await tx.save(OptionCapacity, row);
-      return toView(optionId, dto.capacity, count);
+      return toView(row, count);
     });
   }
 

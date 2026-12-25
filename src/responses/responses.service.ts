@@ -32,6 +32,7 @@ import {
   type VersionContent,
 } from '../publishing/form-version.entity.js';
 import {
+  closedTime,
   effectiveStatus,
   formClosed,
   isClosed,
@@ -299,6 +300,7 @@ export class ResponsesService {
             status: true,
             openAt: true,
             closeAt: true,
+            closedAt: true,
           },
         },
         relations: { form: true },
@@ -324,7 +326,7 @@ export class ResponsesService {
         formTitle: titles.get(r.formId)!,
         submittedAt: r.submittedAt,
         status: effectiveStatus(r.form, now),
-        closeAt: r.form.closeAt,
+        closeAt: closedTime(r.form),
         owner: { name: ownerNames.get(r.formId) ?? null },
       })),
       { page, size, totalCount },

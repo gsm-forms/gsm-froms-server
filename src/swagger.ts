@@ -41,7 +41,7 @@ const ERROR = {
 };
 
 // UI: /docs, JSON: /docs-json
-export function setupSwagger(app: INestApplication): void {
+export function setupSwagger(app: INestApplication, frontend: string): void {
   const config = new DocumentBuilder()
     .setTitle('GSM Forms API')
     .setDescription(
@@ -53,6 +53,9 @@ export function setupSwagger(app: INestApplication): void {
       ].join('\n'),
     )
     .setVersion('1.0')
+    // 첫 주소가 Try it out의 기본값이다. 로컬 문서에서 운영을 부르지 않게 지금 서버를 먼저 둔다
+    .addServer('/', '이 문서를 연 서버')
+    .addServer(new URL(frontend).origin, '서비스 주소 (/api를 서버로 넘긴다)')
     .addCookieAuth(SESSION_COOKIE, undefined, 'session')
     .addApiKey({ type: 'apiKey', in: 'header', name: 'X-CSRF-Token' }, 'csrf')
     .build();
