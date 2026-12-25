@@ -39,7 +39,14 @@ const toCollaborator = ({
   student,
   role,
   status,
-}: FormInvitation) => ({ id, studentId, name: student.name, role, status });
+}: FormInvitation) => ({
+  id,
+  studentId,
+  name: student.name,
+  studentNumber: student.studentNumber,
+  role,
+  status,
+});
 
 @Injectable()
 export class CollaboratorsService {
@@ -157,12 +164,13 @@ export class CollaboratorsService {
       relations: { user: true },
       where: { formId: In(rows.map((r) => r.formId)), role: 'OWNER' },
     });
-    const ownerNames = new Map(owners.map((m) => [m.formId, m.user.name]));
+    const ownerByForm = new Map(owners.map((m) => [m.formId, m.user]));
     return rows.map(({ id, formId, form, role }) => ({
       id,
       formId,
       formTitle: form.title,
-      invitedBy: ownerNames.get(formId) ?? null,
+      invitedBy: ownerByForm.get(formId)?.name ?? null,
+      invitedByStudentNumber: ownerByForm.get(formId)?.studentNumber ?? null,
       role,
     }));
   }
