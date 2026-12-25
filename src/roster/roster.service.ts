@@ -2,6 +2,7 @@ import {
   DataGsmClient,
   DataGsmError,
   type GetStudentsResponse,
+  NetworkError,
   RateLimitError,
 } from '@themoment-team/datagsm-openapi';
 import {
@@ -211,13 +212,18 @@ export class RosterService implements OnApplicationBootstrap {
   }
 
   private async fetchPage(client: DataGsmClient, page: number) {
-    try {
-      const { data } = await client
-        .students()
-        .getStudents({ onlyEnrolled: true, page, size: PAGE_SIZE });
-      return data;
-    } catch (error) {
-      throw upstreamError(error);
+    // 배포 서버에서는 연결이 가끔 시간 초과되고 바로 다음 요청은 성공한다. 조회라 다시 보내도 안전하다
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const { data } = await client
+          .students()
+          .getStudents({ onlyEnrolled: true, page, size: PAGE_SIZE });
+        return data;
+      } catch (error) {
+        if (attempt === 3 || !(error instanceof NetworkError)) {
+          throw upstreamError(error);
+        }
+      }
     }
   }
 
