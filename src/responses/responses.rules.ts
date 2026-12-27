@@ -65,9 +65,9 @@ const isEmpty = (v: unknown) =>
   (typeof v === 'string' && !v.trim()) ||
   (typeof v === 'object' && v !== null && !Object.keys(v).length);
 
-/** 값 하나와 규칙 하나의 비교. 답이 없으면 어떤 조건도 참이 아니다 */
+/** 값 하나와 규칙 하나의 비교. 답이 없으면 NOT_EQUALS만 참이다. 프론트(src/lib/answers.ts)와 같아야 한다 */
 function matches({ operator, value }: Rule, answer: unknown): boolean {
-  if (isEmpty(answer)) return false;
+  if (isEmpty(answer)) return operator === 'NOT_EQUALS';
   // 선택지는 id, GRID는 고른 열 id들로 비교한다
   const given = (
     typeof answer === 'object' ? Object.values(answer as object) : [answer]
@@ -79,8 +79,8 @@ function matches({ operator, value }: Rule, answer: unknown): boolean {
   if (operator === 'NOT_EQUALS') return !equals;
   if (operator === 'CONTAINS') {
     return typeof answer === 'string'
-      ? wanted.every((w) => answer.includes(w))
-      : wanted.every((w) => given.includes(w));
+      ? wanted.some((w) => answer.includes(w))
+      : wanted.some((w) => given.includes(w));
   }
   // 크기 비교: 숫자는 수로, DATE·TIME 문자열은 사전순이 곧 시간순
   const a = typeof answer === 'number' ? answer : String(answer);
@@ -114,8 +114,9 @@ export function skipRanges({ sections, questions }: VersionContent) {
  * 답에 따라 응답자에게 보이는 질문들.
  * - SHOW: 대상 질문은 조건이 참일 때만 보인다
  * - GO_TO_SECTION: 조건이 참이면 조건 질문의 섹션과 대상 섹션 사이를 건너뛴다
- * - SUBMIT: 조건이 참이면 조건 질문의 섹션 뒤를 모두 건너뛴다. 대상이 없어 같은 섹션의 규칙끼리 잇는다
- * 같은 대상의 규칙들은 저장한 순서대로 각 규칙의 combine(AND/OR)으로 잇는다
+ * - SUBMIT: 조건이 참이면 조건 질문의 섹션 뒤를 모두 건너뛴다
+ * SHOW는 같은 대상의 규칙들을 저장한 순서대로 combine(AND/OR)으로 잇는다.
+ * GO_TO_SECTION·SUBMIT은 combine 없이, 조건 질문이 같은 섹션인 규칙 중 먼저 맞는 하나를 따른다(프론트와 같은 기준)
  */
 export function visibleQuestions(
   content: VersionContent,
@@ -124,38 +125,41 @@ export function visibleQuestions(
   const { questions, logic } = content;
   const { sectionAt, rangeOf, isBetween } = skipRanges(content);
   const byId = new Map(questions.map((q) => [q.id, q]));
-  const group = (action: Rule['action'], key: (r: Rule) => number) => {
-    const map = new Map<number, Rule[]>();
-    for (const r of logic.filter((r) => r.action === action)) {
-      map.set(key(r), [...(map.get(key(r)) ?? []), r]);
-    }
-    return map;
-  };
-  const shows = group('SHOW', (r) => r.targetId!);
-  const jumps = [
-    ...group('GO_TO_SECTION', (r) => r.targetId!).values(),
-    ...group('SUBMIT', (r) => sectionAt(r.sourceQuestionId)).values(),
-  ].map((rules) => ({
-    rules,
-    // 한 묶음은 끝이 같다. 시작은 조건 질문 중 가장 뒤 섹션이다
-    from: Math.max(...rules.map((r) => rangeOf(r).from)),
-    to: rangeOf(rules[0]).to,
-  }));
+  const shows = new Map<number, Rule[]>();
+  const jumps = new Map<number, Rule[]>();
+  for (const r of logic) {
+    const [map, key] =
+      r.action === 'SHOW'
+        ? [shows, r.targetId!]
+        : [jumps, sectionAt(r.sourceQuestionId)];
+    map.set(key, [...(map.get(key) ?? []), r]);
+  }
   const memo = new Map<number, boolean>();
   const visible = (q: Question): boolean => {
     const known = memo.get(q.id);
     if (known !== undefined) return known;
     memo.set(q.id, false); // 서로 물리는 조건은 숨김으로 본다
-    const skipped = jumps.some((j) => isBetween(q.id, j) && holds(j.rules));
+    const skipped = [...jumps].some(([from, rules]) => {
+      // 뒤 섹션의 규칙까지 평가하면 순환으로 보고 숨길 수 있어 앞 섹션만 본다
+      if (from >= sectionAt(q.id)) return false;
+      const jump = rules.find(
+        (r) => visible(byId.get(r.sourceQuestionId)!) && test(r),
+      );
+      return !!jump && isBetween(q.id, rangeOf(jump));
+    });
     const rules = shows.get(q.id);
     const result = !skipped && (!rules || holds(rules));
     memo.set(q.id, result);
     return result;
   };
+  // 숨은 조건 질문의 답은 없는 것으로 본다
+  const test = (r: Rule): boolean => {
+    const source = byId.get(r.sourceQuestionId)!;
+    return matches(r, visible(source) ? answers.get(source.id) : undefined);
+  };
   const holds = (rules: Rule[]): boolean =>
     rules.reduce((acc, r, i) => {
-      const source = byId.get(r.sourceQuestionId)!;
-      const ok = visible(source) && matches(r, answers.get(source.id));
+      const ok = test(r);
       if (i === 0) return ok;
       return r.combine === 'OR' ? acc || ok : acc && ok;
     }, false);

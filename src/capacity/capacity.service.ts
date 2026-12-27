@@ -74,6 +74,7 @@ export class CapacityService {
     return this.dataSource.transaction(async (tx) => {
       // 폼을 잠가 진행 중인 제출(공유 잠금)이 끝난 뒤에 센다
       const form = await lockForm(tx, formId);
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       // 선택지별 정확한 인원이 드러나므로 실명 폼에만 둔다
       if (form.anonymity !== 'NAMED') {
         throw new ForbiddenException({
