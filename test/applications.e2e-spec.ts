@@ -226,8 +226,8 @@ describe('Applications (e2e)', () => {
     }).expect(200);
     const inbox = await call('get', '/notifications?size=2').expect(200);
     expect(inbox.body.data).toMatchObject([
-      { type: 'APPLICATION_REJECTED' },
-      { type: 'APPLICATION_APPROVED' },
+      { type: 'APPLICATION_REJECTED', link: `/forms/${formId}/submission` },
+      { type: 'APPLICATION_APPROVED', link: `/forms/${formId}/submission` },
     ]);
     await edit('또 바꾼 답');
     expect(await statuses()).toEqual(['REJECTED']);

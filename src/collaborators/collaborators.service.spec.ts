@@ -103,7 +103,11 @@ describe('CollaboratorsService.invite', () => {
       { ...student, id: 3, studentRole: 'WITHDRAWN' },
     ]);
     expect(notify).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ userId: 2, type: 'COLLABORATOR_INVITED' }),
+      expect.objectContaining({
+        userId: 2,
+        type: 'COLLABORATOR_INVITED',
+        link: '/',
+      }),
     );
   });
 
