@@ -3,6 +3,8 @@ import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 const MiB = 1024 * 1024;
 export const MAX_FILE_BYTES = 20 * MiB;
 export const MAX_FORM_BYTES = 200 * MiB;
+// 한 사람이 폼 용량을 혼자 채우지 못하게 하는 응답 파일 합계
+export const MAX_UPLOADER_BYTES = 50 * MiB;
 // 질문에 maxFiles가 없을 때
 export const DEFAULT_MAX_FILES = 1;
 
