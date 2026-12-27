@@ -5,8 +5,10 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { QueryFailedError } from 'typeorm';
 
 // API 명세서의 공통 에러 코드 중 상태 코드만으로 정해지는 것. 나머지는 예외에 { code }를 담아 던진다.
 const DEFAULT_CODES: Record<number, string> = {
@@ -17,12 +19,28 @@ const DEFAULT_CODES: Record<number, string> = {
   502: 'UPSTREAM_ERROR',
 };
 
+// DB 시간 제한에 걸린 오류. 서버 고장이 아니라 잠시 뒤 다시 하면 되는 상황이다
+const DB_TIMEOUT_CODES = [
+  'ER_LOCK_WAIT_TIMEOUT',
+  'ER_QUERY_TIMEOUT',
+  'PROTOCOL_SEQUENCE_TIMEOUT',
+];
+
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const res = host.switchToHttp().getResponse<Response>();
+    if (
+      exception instanceof QueryFailedError &&
+      DB_TIMEOUT_CODES.includes(
+        (exception.driverError as Error & { code?: string }).code ?? '',
+      )
+    ) {
+      this.logger.error(exception);
+      exception = new ServiceUnavailableException('Database request timed out');
+    }
     if (!(exception instanceof HttpException)) {
       this.logger.error(exception);
       res.status(500).json({
