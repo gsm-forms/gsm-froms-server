@@ -1,4 +1,6 @@
 import { NetworkError } from '@themoment-team/datagsm-openapi';
+import { Logger } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import { RosterService } from './roster.service.js';
 
 function setup(latest?: { id: number; state: string }) {
@@ -42,6 +44,32 @@ describe('RosterService', () => {
       { id: 1, state: 'SYNCING' },
       expect.objectContaining({ state: 'FAILED' }),
     );
+  });
+
+  it('저장 실패와 실패 기록 오류를 가릴 수 있게 오류 객체로 남긴다', async () => {
+    const { service, syncs, students, lock } = setup();
+    Object.assign(service, {
+      client: {
+        students: () => ({
+          getStudents: () =>
+            Promise.resolve({ data: { students: [{ id: 1 }], totalPages: 1 } }),
+        }),
+      },
+    });
+    const saveError = new QueryFailedError('INSERT', [], new Error('홍길동'));
+    const recordError = new Error('연결 끊김');
+    students.manager.transaction.mockRejectedValue(saveError);
+    // 처음 호출은 중단된 동기화 정리, 다음이 실패 기록이다
+    syncs.update.mockResolvedValueOnce({}).mockRejectedValueOnce(recordError);
+    const log = vi.spyOn(Logger.prototype, 'error').mockReturnValue(undefined);
+    await service.startSync({ email: 'op@gsm.hs.kr' } as never);
+    await vi.waitFor(() => expect(lock.release).toHaveBeenCalled());
+    const calls = [...log.mock.calls];
+    log.mockRestore();
+    expect(calls).toEqual([
+      ['명단 동기화 실패', saveError],
+      ['명단 동기화 실패 기록 실패', recordError],
+    ]);
   });
 
   it('운영자 없이도 동기화하되, 최근에 성공했으면 건너뛴다', async () => {
