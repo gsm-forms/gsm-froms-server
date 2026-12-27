@@ -451,6 +451,53 @@ describe('Slots (e2e)', () => {
       ).toBe(0);
     });
 
+    const review = ({ formId }: Published, responseId: string, body: object) =>
+      call('post', `/forms/${formId}/applications/${responseId}/review`).send(
+        body,
+      );
+    const REJECT = { decision: 'REJECT', reason: '서류 누락' };
+
+    it('반려하면 예약이 풀리고, 다시 승인되기 전에는 예약할 수 없다', async () => {
+      const form = await publish();
+      const a = await addSlot(form, '09:00:00', '10:00:00');
+      const { responseId } = (await submit(form, 1)).body.data;
+      await reserve(form, a).expect(200);
+      await review(form, responseId, REJECT).expect(200);
+      expect(await seats(form)).toEqual([[1, false]]);
+      const { body } = await call('get', '/notifications', 1).expect(200);
+      expect(body.data[0].body).toContain('시간대 예약도 취소되었어요.');
+      expect(code(await reserve(form, a).expect(409))).toBe(
+        'APPLICATION_REJECTED',
+      );
+
+      await review(form, responseId, { decision: 'APPROVE' }).expect(200);
+      await reserve(form, a).expect(200);
+      await start(a);
+      await review(form, responseId, REJECT).expect(200);
+      expect(await seats(form)).toEqual([[0, true]]);
+    });
+
+    it('반려와 예약이 동시에 와도 반려된 신청의 예약은 남지 않는다', async () => {
+      const form = await publish();
+      const a = await addSlot(form, '09:00:00', '10:00:00', 8);
+      const students = IDS.map((_, i) => i).slice(1);
+      const ids: string[] = await Promise.all(
+        students.map(async (i) => (await submit(form, i)).body.data.responseId),
+      );
+      const results = await Promise.all(
+        students.flatMap((i, k) => [
+          reserve(form, a, i),
+          review(form, ids[k], REJECT),
+        ]),
+      );
+      for (const [k, { status }] of results.entries()) {
+        expect(k % 2 ? [200] : [200, 409]).toContain(status);
+      }
+      expect(
+        await db.getRepository(SlotReservation).countBy({ slotId: a }),
+      ).toBe(0);
+    });
+
     it('익명 폼에서는 예약할 수 없다', async () => {
       const form = await publish({ anonymity: 'UNLINKED' });
       const a = await addSlot(form, '09:00:00', '10:00:00');

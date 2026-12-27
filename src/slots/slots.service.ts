@@ -11,9 +11,11 @@ import {
   MoreThan,
   Not,
 } from 'typeorm';
+import { ApplicationReview } from '../applications/application-review.entity.js';
 import { FormAccess, formNotFound } from '../forms/form-access.service.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
+import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -168,6 +170,7 @@ export class SlotsService {
           message: '응답을 제출한 뒤에 예약할 수 있습니다',
         });
       }
+      await this.assertNotRejected(tx, formId, user.id);
       const mine = await changeableReservation(tx, formId, user.id);
       assertNotStarted(slot);
       const { startAt, endAt } = slot;
@@ -194,6 +197,34 @@ export class SlotsService {
       }
       await tx.delete(SlotReservation, { formId, userId: user.id });
     });
+  }
+
+  /** 검토와 같은 응답 행을 잠근 뒤에 읽어, 반려하는 사이에 예약이 남지 않게 한다 */
+  private async assertNotRejected(
+    tx: EntityManager,
+    formId: number,
+    userId: number,
+  ) {
+    const response = await tx.findOne(FormResponse, {
+      select: { id: true },
+      where: { formId, respondentId: userId },
+    });
+    if (!response) return; // 투표는 응답자를 남기지 않고 검토도 받지 않는다
+    await tx.findOne(FormResponse, {
+      select: { id: true },
+      where: { id: response.id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    const review = await tx.findOne(ApplicationReview, {
+      where: { responseId: response.id },
+      lock: { mode: 'pessimistic_read' },
+    });
+    if (review?.status === 'REJECTED') {
+      throw new ConflictException({
+        code: 'APPLICATION_REJECTED',
+        message: '반려된 신청은 시간대를 예약할 수 없습니다',
+      });
+    }
   }
 
   /** 폼을 잠가 겹치는 슬롯의 동시 저장을 막고, 진행 중인 예약(공유 잠금)이 끝난 뒤에 센다 */
