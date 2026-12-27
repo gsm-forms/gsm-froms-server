@@ -9,7 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { linkedStudents } from '../discord/linked-students.js';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
+import { findForm } from '../forms/form-edit.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
@@ -247,14 +248,14 @@ export class RemindersService {
   }
 
   async message(tx: EntityManager, form: Form) {
-    const latest = await tx.findOne(FormVersion, {
+    const latest = await tx.findOneOrFail(FormVersion, {
       relations: { publishedBy: true },
       where: { formId: form.id },
       order: { version: 'DESC' },
     });
     return reminderMessage(
-      latest?.content.title ?? form.title,
-      latest?.publishedBy?.name ?? null,
+      latest.content.title,
+      latest.publishedBy?.name ?? null,
       form.closeAt,
       respondUrl(this.config.get('FRONTEND_URL', { infer: true }), form.id),
     );
@@ -266,8 +267,7 @@ export class RemindersService {
 
   /** 누가 안 냈는지 드러나므로 미제출자 목록처럼 실명 폼만 허용한다 */
   private async namedForm(tx: EntityManager, formId: number) {
-    const form = await tx.findOneBy(Form, { id: formId });
-    if (!form) throw formNotFound();
+    const form = await findForm(tx, formId);
     if (form.anonymity !== 'NAMED') {
       throw new ForbiddenException({
         code: 'ANONYMOUS_FORM',

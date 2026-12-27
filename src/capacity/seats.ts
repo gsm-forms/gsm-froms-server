@@ -90,7 +90,6 @@ export async function loadResponses(
       })
     ).map((r) => r.responseId),
   );
-  rejected.delete(keep!);
   const all = await tx.find(FormResponse, {
     select: {
       id: true,
@@ -101,7 +100,7 @@ export async function loadResponses(
     },
     where: { formId },
   });
-  return all.filter((r) => !rejected.has(r.id));
+  return all.filter((r) => r.id === keep || !rejected.has(r.id));
 }
 
 /** 지금 적용되는 정원들. 익명·투표 폼이거나, 지웠거나 유형이 바뀐 선택지의 정원은 빼고 준다 */

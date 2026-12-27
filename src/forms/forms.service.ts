@@ -19,7 +19,8 @@ import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
 import { requireEnrolled } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
-import { FormAccess, formNotFound } from './form-access.service.js';
+import { FormAccess } from './form-access.service.js';
+import { findForm } from './form-edit.js';
 import { FormEditor } from './form-editor.service.js';
 import { loadContent } from './form-content.js';
 import { type FormRole, FormMember } from './form-member.entity.js';
@@ -209,8 +210,7 @@ export class FormsService {
   /** 폼과 섹션·질문을 한 트랜잭션(REPEATABLE READ 스냅샷)에서 읽어 본문과 ETag가 같은 시점이 되게 한다 */
   private load(formId: number, role: FormRole) {
     return this.dataSource.transaction(async (tx) => {
-      const form = await tx.findOneBy(Form, { id: formId });
-      if (!form) throw formNotFound();
+      const form = await findForm(tx, formId);
       const { sections, questions, rules } = await loadContent(tx, formId);
       return { form, view: toDetail(form, role, sections, questions, rules) };
     });

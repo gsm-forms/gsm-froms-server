@@ -12,7 +12,7 @@ import QRCode from 'qrcode';
 import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
 import { loadSeats } from '../capacity/seats.js';
 import type { Env } from '../config/env.schema.js';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
 import { toCover, toSettings } from '../forms/form.view.js';
 import { Form } from '../forms/form.entity.js';
@@ -41,6 +41,7 @@ import { respondUrl } from './publishing.view.js';
 import { submittedStudentIds } from './submitted-students.js';
 import {
   assertRevision,
+  findForm,
   lockForm,
   requireIfMatch,
 } from '../forms/form-edit.js';
@@ -265,10 +266,7 @@ export class PublishingService {
 
   async share(user: User, formId: number) {
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    const form = await this.dataSource
-      .getRepository(Form)
-      .findOneBy({ id: formId });
-    if (!form) throw formNotFound();
+    const form = await findForm(this.dataSource.manager, formId);
     const status = effectiveStatus(form, new Date());
     if (!['SCHEDULED', 'PUBLISHED', 'PAUSED'].includes(status)) {
       throw new ConflictException({

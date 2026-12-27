@@ -12,7 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { etag, parseIfMatch } from '../forms/etag.js';
+import { parseIfMatch, replyWithEtag } from '../forms/etag.js';
 import { formIdSchema } from '../forms/forms.schema.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -88,14 +88,10 @@ export class ResultsController {
     @Body({ schema: resultVisibilitySchema }) body: ResultVisibility,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { result, revision } = await this.results.setVisibility(
-      user,
-      formId,
-      parseIfMatch(ifMatch),
-      body,
+    return replyWithEtag(
+      res,
+      this.results.setVisibility(user, formId, parseIfMatch(ifMatch), body),
     );
-    res.setHeader('ETag', etag(revision));
-    return result;
   }
 
   // 로그인하지 않아도 열린다. 볼 수 있는지는 서비스가 정한다
