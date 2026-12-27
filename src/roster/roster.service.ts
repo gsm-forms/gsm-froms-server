@@ -124,7 +124,7 @@ export class RosterService implements OnApplicationBootstrap {
     } catch (error) {
       // 이미 동기화 중이면 그 실행에 맡긴다
       if (error instanceof ConflictException) return;
-      this.logger.error(`명단 자동 동기화 실패: ${String(error)}`);
+      this.logger.error('명단 자동 동기화 실패', error);
     }
   }
 
@@ -181,7 +181,7 @@ export class RosterService implements OnApplicationBootstrap {
   // 해제에 실패해도 잠금은 만료되니, 원래 결과를 덮지 않고 남기기만 한다
   private release(lock: Lock) {
     return lock.release().catch((error: unknown) => {
-      this.logger.error(`명단 동기화 잠금 해제 실패: ${String(error)}`);
+      this.logger.error('명단 동기화 잠금 해제 실패', error);
     });
   }
 
@@ -200,8 +200,11 @@ export class RosterService implements OnApplicationBootstrap {
       if (!all.length) throw new Error('DataGSM이 학생 0명을 돌려줬습니다');
       await this.save(all, sync);
     } catch (error) {
-      this.logger.error(`명단 동기화 실패: ${String(error)}`);
-      await this.finish(sync, 'FAILED').catch(() => undefined);
+      // 문자열로 바꾸면 SafeLogger가 DB 오류의 개인정보를 가리지 못한다
+      this.logger.error('명단 동기화 실패', error);
+      await this.finish(sync, 'FAILED').catch((error: unknown) => {
+        this.logger.error('명단 동기화 실패 기록 실패', error);
+      });
     } finally {
       await this.release(lock);
     }
