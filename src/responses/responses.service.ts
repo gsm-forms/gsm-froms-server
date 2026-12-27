@@ -51,7 +51,6 @@ import {
   pushHistory,
 } from './responses.rules.js';
 import { lockForSubmission } from './submission-lock.js';
-import { changeableReservation } from '../slots/changeable-reservation.js';
 import type {
   Edit,
   MyResponses,
@@ -386,8 +385,6 @@ export class ResponsesService {
       if (isClosed(status)) throw formClosed();
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
-      // 제출을 취소하면 예약도 풀린다. 시작한 시간대의 예약이 이렇게 사라지지 않게 막는다
-      await changeableReservation(tx, formId, user.id);
       // 검토와 같은 응답 행을 잠근 뒤에 읽어, 그 사이의 검토 결과도 남긴다
       await tx.findOne(FormResponse, {
         select: { id: true },

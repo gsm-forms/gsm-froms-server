@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, IsNull, MoreThan, Not } from 'typeorm';
+import { DataSource, IsNull, Not } from 'typeorm';
 import {
   assertApprovable,
   loadSeats,
@@ -19,7 +19,6 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { publishedTitles } from '../publishing/published-titles.js';
 import { CanceledResponse } from '../responses/canceled-response.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
-import { SlotReservation } from '../slots/slot-reservation.entity.js';
 import type { User } from '../users/user.entity.js';
 import {
   ApplicationReview,
@@ -144,16 +143,6 @@ export class ApplicationsService {
         reviewedById: user.id,
         reviewedAt: new Date(),
       });
-      let released = false;
-      if (status === 'REJECTED' && response.respondentId) {
-        const reservation = { formId, userId: response.respondentId };
-        // 이미 시작한 시간대의 예약은 기록으로 남긴다
-        released = await tx.existsBy(SlotReservation, {
-          ...reservation,
-          slot: { startAt: MoreThan(new Date()) },
-        });
-        if (released) await tx.delete(SlotReservation, reservation);
-      }
       // 같은 결정을 되풀이하면 알리지 않는다(반려는 사유까지 같을 때). 비연결 익명 응답은 알릴 계정이 없다
       const repeated =
         current?.status === status &&
@@ -163,12 +152,11 @@ export class ApplicationsService {
       return {
         userId: response.respondentId,
         formTitle: titles.get(formId)!,
-        released,
       };
     });
     if (notice) {
       const approved = status === 'APPROVED';
-      const result = `'${notice.formTitle}' 신청이 ${approved ? '승인' : '반려'}되었어요.${notice.released ? ' 시간대 예약도 취소되었어요.' : ''}`;
+      const result = `'${notice.formTitle}' 신청이 ${approved ? '승인' : '반려'}되었어요.`;
       await this.notifications.notify({
         userId: notice.userId,
         type: `APPLICATION_${status}`,

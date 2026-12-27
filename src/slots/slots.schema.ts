@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { idParam, uint } from '../http/id.js';
 
 // DB가 초 단위(datetime)라 소수 초는 받지 않는다. 받으면 반올림돼 겹침 판정이 어긋난다
 const date = z.iso
@@ -15,7 +14,7 @@ const date = z.iso
     '지원하지 않는 날짜입니다',
   );
 
-export const saveSlotSchema = z
+export const createSlotSchema = z
   .strictObject({
     startAt: date,
     endAt: date,
@@ -25,9 +24,4 @@ export const saveSlotSchema = z
     message: '종료 시각은 시작 시각보다 뒤여야 합니다',
     path: ['endAt'],
   });
-export type SaveSlot = z.infer<typeof saveSlotSchema>;
-
-export const slotIdSchema = idParam;
-
-export const reserveSchema = z.strictObject({ slotId: uint });
-export type Reserve = z.infer<typeof reserveSchema>;
+export type CreateSlot = z.infer<typeof createSlotSchema>;
