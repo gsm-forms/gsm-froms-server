@@ -80,7 +80,8 @@ export const SUMMARIES: Record<string, string> = {
     '신청 승인·거절',
   'GET /api/v1/forms/{formId}/options/capacity': '선택지별 정원 조회',
   'PUT /api/v1/forms/{formId}/options/{optionId}/capacity': '선택지 정원 설정',
-  'POST /api/v1/forms/{formId}/responses/{responseId}/promote': '대기자를 승격',
+  'POST /api/v1/forms/{formId}/responses/{responseId}/promote':
+    '대기자가 확정됐는지 확인 (승격은 자동)',
   'GET /api/v1/forms/{formId}/slots': '시간대 슬롯 목록',
   'POST /api/v1/forms/{formId}/slots': '시간대 슬롯 생성',
   'POST /api/v1/forms/{formId}/votes': '투표 제출',
