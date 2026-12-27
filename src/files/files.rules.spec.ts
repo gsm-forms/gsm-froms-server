@@ -3,6 +3,7 @@ import {
   checkResponseFile,
   cleanName,
   imageType,
+  uploaderLimit,
 } from './files.rules.js';
 
 describe('파일 규칙', () => {
@@ -17,6 +18,18 @@ describe('파일 규칙', () => {
     expect(() => checkResponseFile(file('a.hwp'), rule)).not.toThrow();
     expect(() => checkResponseFile(file('a.pdf'), rule)).toThrow();
     expect(() => checkResponseFile(file('a.hwp', 1024 * 1025), rule)).toThrow();
+  });
+
+  it('1인 한도는 파일 질문 설정만큼 늘고 50~100MB를 벗어나지 않는다', () => {
+    const limit = (...validations: (Record<string, unknown> | null)[]) =>
+      uploaderLimit(
+        validations.map((validation) => ({ type: 'FILE', validation })),
+      ) /
+      (1024 * 1024);
+    expect(limit(null)).toBe(50);
+    expect(limit(null, null, null)).toBe(60);
+    expect(limit({ maxFiles: 3, maxSizeMb: 18 }, { maxSizeMb: 10 })).toBe(64);
+    expect(limit({ maxFiles: 10 })).toBe(100);
   });
 
   it('표지는 내용이 이미지일 때만 받는다', () => {

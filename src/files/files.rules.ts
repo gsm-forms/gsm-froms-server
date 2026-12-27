@@ -3,8 +3,9 @@ import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 const MiB = 1024 * 1024;
 export const MAX_FILE_BYTES = 20 * MiB;
 export const MAX_FORM_BYTES = 200 * MiB;
-// 한 사람이 폼 용량을 혼자 채우지 못하게 하는 응답 파일 합계
-export const MAX_UPLOADER_BYTES = 50 * MiB;
+// 한 사람이 폼 용량을 혼자 채우지 못하게 하는, 제출 전 응답 파일 합계의 하한과 상한
+export const MIN_UPLOADER_BYTES = 50 * MiB;
+export const MAX_UPLOADER_BYTES = 100 * MiB;
 // 질문에 maxFiles가 없을 때
 export const DEFAULT_MAX_FILES = 1;
 
@@ -47,6 +48,22 @@ export function checkResponseFile(
   if (maxSizeMb && size > maxSizeMb * MiB) {
     throw tooLarge(`파일은 ${maxSizeMb}MB까지 올릴 수 있습니다`);
   }
+}
+
+/** 질문 설정대로 모두 올릴 수 있는 만큼 늘리되 상한은 넘지 않는 1인 한도 */
+export function uploaderLimit(
+  questions: { type: string; validation: Record<string, unknown> | null }[],
+) {
+  let needed = 0;
+  for (const { type, validation } of questions) {
+    if (type !== 'FILE') continue;
+    const { maxFiles = DEFAULT_MAX_FILES, maxSizeMb } = (validation ?? {}) as {
+      maxFiles?: number;
+      maxSizeMb?: number;
+    };
+    needed += maxFiles * (maxSizeMb ? maxSizeMb * MiB : MAX_FILE_BYTES);
+  }
+  return Math.min(Math.max(needed, MIN_UPLOADER_BYTES), MAX_UPLOADER_BYTES);
 }
 
 /** 표지로 받는 이미지면 내용(앞부분 바이트)으로 알아낸 Content-Type, 아니면 null. SVG는 받지 않는다 */
