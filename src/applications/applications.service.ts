@@ -14,6 +14,7 @@ import {
 import { assertNotVote } from '../publishing/publishing.rules.js';
 import { FormAccess } from '../forms/form-access.service.js';
 import { findForm } from '../forms/form-edit.js';
+import type { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { publishedTitles } from '../publishing/published-titles.js';
@@ -27,6 +28,15 @@ import {
 import type { ListApplications, Review } from './applications.schema.js';
 
 type Row = FormResponse & { review: ApplicationReview | null };
+
+function assertApplication({ kind }: Pick<Form, 'kind'>) {
+  if (kind !== 'APPLICATION') {
+    throw new BadRequestException({
+      code: 'NOT_APPLICATION_FORM',
+      message: '신청 폼이 아닙니다',
+    });
+  }
+}
 
 @Injectable()
 export class ApplicationsService {
@@ -42,6 +52,7 @@ export class ApplicationsService {
     return this.dataSource.transaction(async (tx) => {
       const form = await findForm(tx, formId);
       assertNotVote(form);
+      assertApplication(form);
       const named = form.anonymity === 'NAMED';
       // shortcut: 두 테이블을 합치고 대기를 계산하려고 전부 읽어 메모리에서 나눈다. 느려지면 SQL UNION으로 옮긴다
       const qb = tx
@@ -107,6 +118,8 @@ export class ApplicationsService {
   /** 승인·반려. 다시 검토하면 마지막 결정으로 덮어쓴다 */
   async review(user: User, formId: number, responseId: string, dto: Review) {
     await this.access.require(formId, user, 'OWNER', 'RESULT_MANAGER');
+    // kind는 바뀌지 않는다. 트랜잭션 안에서 읽으면 응답 잠금 전에 스냅샷이 잡힌다
+    assertApplication(await findForm(this.dataSource.manager, formId));
     if (dto.decision === 'REJECT' && !dto.reason) {
       throw new BadRequestException({
         code: 'REASON_REQUIRED',
