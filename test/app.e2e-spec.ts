@@ -102,6 +102,39 @@ describe('App (e2e)', () => {
     expect(documented).toEqual(actual);
   });
 
+  it('앱의 DB 연결에는 시간 제한이 걸려 있다', async () => {
+    const [limits] = await app
+      .get(DataSource)
+      .query(
+        'SELECT @@max_execution_time AS selectMs, @@innodb_lock_wait_timeout AS rowLock, @@lock_wait_timeout AS metadataLock',
+      );
+    expect(Object.values(limits).map(Number)).toEqual([10_000, 10, 10]);
+  });
+
+  it(
+    'DB가 못 끊는 쿼리는 앱이 끊고 KILL한다',
+    { timeout: 40_000 },
+    async () => {
+      const dataSource = app.get(DataSource);
+      const runner = dataSource.createQueryRunner();
+      await runner.connect(); // 두 쿼리가 같은 연결에서 차례로 돌게 한다
+      // DO는 SELECT가 아니라 max_execution_time이 적용되지 않는다
+      const stuck = runner.query('DO SLEEP(30)');
+      const queued = runner.query('SELECT 1');
+      await Promise.all([
+        expect(stuck).rejects.toThrow('Query inactivity timeout'),
+        expect(queued).rejects.toThrow(),
+      ]);
+      await runner.release();
+      await vi.waitFor(async () => {
+        const running = await dataSource.query(
+          "SELECT 1 FROM information_schema.processlist WHERE info = 'DO SLEEP(30)'",
+        );
+        expect(running).toEqual([]);
+      });
+    },
+  );
+
   it('마이그레이션으로 만든 users·sessions 제약', async () => {
     const dataSource = app.get(DataSource);
     const users = dataSource.getRepository(User);

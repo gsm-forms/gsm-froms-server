@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import type { Env } from './env.schema.js';
+import { queryTimeoutOptions } from './query-timeout.js';
 import { typeOrmOptions } from './typeorm.options.js';
 
 export const DatabaseModule = TypeOrmModule.forRootAsync({
@@ -13,6 +15,15 @@ export const DatabaseModule = TypeOrmModule.forRootAsync({
       DB_PASSWORD: config.get('DB_PASSWORD', { infer: true }),
       DB_NAME: config.get('DB_NAME', { infer: true }),
     }),
-    migrationsRun: true, // 서버 시작 때 미적용 마이그레이션 적용 (단일 인스턴스 전제)
   }),
+  dataSourceFactory: async (options) => {
+    // 마이그레이션은 오래 걸릴 수 있어 제한 없는 별도 연결에서 먼저 적용한다 (단일 인스턴스 전제)
+    const migrator = new DataSource({ ...options!, migrationsRun: true });
+    await migrator.initialize();
+    await migrator.destroy();
+    return new DataSource({
+      ...(options as ReturnType<typeof typeOrmOptions>),
+      ...queryTimeoutOptions,
+    });
+  },
 });

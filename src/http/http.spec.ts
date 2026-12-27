@@ -4,6 +4,7 @@ import {
   HttpException,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import { z } from 'zod';
 import { ApiExceptionFilter } from './api-exception.filter.js';
 import { lastValueFrom, of } from 'rxjs';
@@ -63,6 +64,23 @@ describe('API 에러 형식', () => {
     expect(respond(new PayloadTooLargeException()).body.error.code).toBe(
       'PAYLOAD_TOO_LARGE',
     );
+  });
+
+  it.each([
+    'ER_LOCK_WAIT_TIMEOUT',
+    'ER_QUERY_TIMEOUT',
+    'PROTOCOL_SEQUENCE_TIMEOUT',
+  ])('DB 시간 제한(%s)은 503', (code) => {
+    const { status, body } = respond(
+      new QueryFailedError(
+        'SELECT secret',
+        [],
+        Object.assign(new Error(), { code }),
+      ),
+    );
+    expect(status).toBe(503);
+    expect(body.error.code).toBe('SERVICE_UNAVAILABLE');
+    expect(JSON.stringify(body)).not.toContain('secret');
   });
 
   it('예상 못 한 에러는 내부 내용을 숨김', () => {
