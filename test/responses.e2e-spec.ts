@@ -546,6 +546,9 @@ describe('Responses (e2e)', () => {
       .send({ answers: locked.body.answers })
       .expect(403);
     expect(denied.body.error.code).toBe('EDIT_NOT_ALLOWED');
+    // 마감 전에는 취소하고 다시 낼 수 있다
+    await call('delete', `/forms/${locked.formId}/responses/me`).expect(204);
+    await submit(locked.formId, randomUUID(), locked.body).expect(201);
 
     const anon = await publish({ anonymity: 'UNLINKED', allowEdit: true });
     await submit(anon.formId, randomUUID(), anon.body).expect(201);
