@@ -1,5 +1,5 @@
 import { cookieValue, csrfToken, isValidCsrf } from './csrf.js';
-import { dataGsmFetch, redirectSchema } from './datagsm.js';
+import { dataGsmFetch, redirectSchema, withRateLimit } from './datagsm.js';
 import { decrypt, encrypt } from './token-cipher.js';
 
 describe('auth', () => {
@@ -66,5 +66,57 @@ describe('dataGsmFetch 재시도', () => {
       dataGsmFetch('https://example.com', { method }),
     ).rejects.toThrow('fetch failed');
     expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
+  it('조회는 다시 보내 성공하면 그 응답을 준다', async () => {
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(failure('UND_ERR_SOCKET'))
+      .mockResolvedValue(new Response('ok'));
+    vi.stubGlobal('fetch', fetch);
+    const response = await dataGsmFetch('https://example.com');
+    expect(await response.text()).toBe('ok');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('withRateLimit', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const limited = () =>
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(null, { status: 429, headers: { 'retry-after': '7' } }),
+        ),
+    );
+
+  it('429 뒤에 실패하면 RATE_LIMITED로 바꾼다', async () => {
+    limited();
+    await expect(
+      withRateLimit(async () => {
+        await dataGsmFetch('https://example.com');
+        throw new Error('패키지 오류');
+      }),
+    ).rejects.toMatchObject({
+      status: 429,
+      response: { code: 'RATE_LIMITED', retryAfter: '7' },
+    });
+  });
+
+  it('429가 없었으면 원래 오류를, 성공하면 결과를 그대로 둔다', async () => {
+    await expect(
+      withRateLimit(async () => {
+        throw new Error('원래 오류');
+      }),
+    ).rejects.toThrow('원래 오류');
+    limited();
+    await expect(
+      withRateLimit(async () => {
+        await dataGsmFetch('https://example.com');
+        return 1;
+      }),
+    ).resolves.toBe(1);
   });
 });
