@@ -23,6 +23,7 @@ import { FormResponse } from '../responses/form-response.entity.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { rosterUnverified } from '../roster/roster-state.js';
 import { RosterSync } from '../roster/roster-sync.entity.js';
+import { SlotReservation } from '../slots/slot-reservation.entity.js';
 import type { User } from '../users/user.entity.js';
 import { FormAudience } from './form-audience.entity.js';
 import { FormVersion, type VersionContent } from './form-version.entity.js';
@@ -166,6 +167,15 @@ export class PublishingService {
         throw new ConflictException({
           code: next.voteMode ? 'VOTE_MODE_LOCKED' : 'ANONYMITY_LOCKED',
           message: `정원이 있는 폼은 ${next.voteMode ? '투표 폼' : '익명'}으로 바꿀 수 없습니다`,
+        });
+      }
+      if (
+        next.anonymity !== 'NAMED' &&
+        (await tx.existsBy(SlotReservation, { formId }))
+      ) {
+        throw new ConflictException({
+          code: 'ANONYMITY_LOCKED',
+          message: '시간대 예약이 있는 폼은 익명으로 바꿀 수 없습니다',
         });
       }
       // 예약 작업이 돌기 전에 마감 시각을 미뤄도 다시 열리지 않게, 지난 마감을 여기서 확정한다

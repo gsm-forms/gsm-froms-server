@@ -31,6 +31,7 @@ import { ReminderSchedule } from '../reminders/reminder-schedule.entity.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { migrations } from '../migrations/migrations.js';
 import { FormSlot } from '../slots/form-slot.entity.js';
+import { SlotReservation } from '../slots/slot-reservation.entity.js';
 import { User } from '../users/user.entity.js';
 import type { Env } from './env.schema.js';
 
@@ -83,6 +84,7 @@ export const typeOrmOptions = (env: DbEnv) =>
       Template,
       OptionCapacity,
       FormSlot,
+      SlotReservation,
     ], // 새 엔티티는 여기에 추가
     migrations,
     synchronize: false, // 스키마 변경은 마이그레이션으로만
