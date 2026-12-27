@@ -13,7 +13,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { etag, parseIfMatch } from '../forms/etag.js';
+import { parseIfMatch, replyWithEtag } from '../forms/etag.js';
 import { type SaveLogic, saveLogicSchema } from '../logic/logic.schema.js';
 import {
   createQuestionSchema,
@@ -48,7 +48,7 @@ export class TemplateEditorController {
     @Param('templateId', { schema: templateIdSchema }) id: number,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.editor.detail(user, id));
+    return replyWithEtag(res, this.editor.detail(user, id));
   }
 
   @Patch()
@@ -59,7 +59,7 @@ export class TemplateEditorController {
     @Body({ schema: updateTemplateSchema }) body: UpdateTemplate,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.editor.update(user, id, parseIfMatch(ifMatch), body),
     );
@@ -81,7 +81,7 @@ export class TemplateEditorController {
     @Body({ schema: createSectionSchema }) body: CreateSection,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.editor.createSection(user, id, body));
+    return replyWithEtag(res, this.editor.createSection(user, id, body));
   }
 
   @Patch('sections/:sectionId')
@@ -93,7 +93,7 @@ export class TemplateEditorController {
     @Body({ schema: updateSectionSchema }) body: UpdateSection,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.editor.updateSection(
         user,
@@ -114,7 +114,7 @@ export class TemplateEditorController {
     @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.editor.deleteSection(user, id, sectionId, parseIfMatch(ifMatch)),
     );
@@ -127,7 +127,7 @@ export class TemplateEditorController {
     @Body({ schema: createQuestionSchema }) body: CreateQuestion,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.editor.createQuestion(user, id, body));
+    return replyWithEtag(res, this.editor.createQuestion(user, id, body));
   }
 
   // :questionId보다 먼저 선언해야 "order"가 id로 해석되지 않는다
@@ -140,7 +140,7 @@ export class TemplateEditorController {
     @Body({ schema: reorderQuestionsSchema }) body: ReorderQuestions,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.editor.reorderQuestions(user, id, parseIfMatch(ifMatch), body),
     );
@@ -155,7 +155,7 @@ export class TemplateEditorController {
     @Body({ schema: updateQuestionSchema }) body: UpdateQuestion,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.editor.updateQuestion(
         user,
@@ -176,7 +176,7 @@ export class TemplateEditorController {
     @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.editor.deleteQuestion(user, id, questionId, parseIfMatch(ifMatch)),
     );
@@ -189,7 +189,10 @@ export class TemplateEditorController {
     @Param('questionId', { schema: questionIdSchema }) questionId: number,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.editor.duplicateQuestion(user, id, questionId));
+    return replyWithEtag(
+      res,
+      this.editor.duplicateQuestion(user, id, questionId),
+    );
   }
 
   @Put('logic')
@@ -201,18 +204,9 @@ export class TemplateEditorController {
     @Body({ schema: saveLogicSchema }) body: SaveLogic,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.editor.saveLogic(user, id, parseIfMatch(ifMatch), body),
     );
-  }
-
-  private async reply<T>(
-    res: Response,
-    edited: Promise<{ result: T; revision: number }>,
-  ) {
-    const { result, revision } = await edited;
-    res.setHeader('ETag', etag(revision));
-    return result;
   }
 }

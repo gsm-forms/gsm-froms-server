@@ -1,6 +1,6 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
+import { rateLimited } from '../http/rate-limited.js';
 
 // 문서: https://docs.datagsm.kr/oauth/oidc
 export const DATAGSM_ISSUER = 'https://oauth.authorization.datagsm.kr';
@@ -75,14 +75,7 @@ export async function withRateLimit<T>(
     return await upstream.run(store, fn);
   } catch (error) {
     if (store.retryAfter === undefined) throw error;
-    throw new HttpException(
-      {
-        code: 'RATE_LIMITED',
-        message: `${provider} 호출 한도를 넘었습니다`,
-        retryAfter: store.retryAfter,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
-    );
+    throw rateLimited(`${provider} 호출 한도를 넘었습니다`, store.retryAfter);
   }
 }
 

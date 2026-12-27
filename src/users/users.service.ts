@@ -1,7 +1,5 @@
 import {
   BadGatewayException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -16,6 +14,7 @@ import { DataGsmToken } from '../auth/datagsm-token.entity.js';
 import { DATAGSM_ISSUER, dataGsmUserSchema } from '../auth/datagsm.js';
 import { decrypt, encrypt } from '../auth/token-cipher.js';
 import type { Env } from '../config/env.schema.js';
+import { rateLimited } from '../http/rate-limited.js';
 import { User } from './user.entity.js';
 
 // 문서: https://docs.datagsm.kr/oauth/http/token-refresh, https://docs.datagsm.kr/oauth/http/userinfo
@@ -171,13 +170,9 @@ export class UsersService {
       throw upstreamError();
     });
     if (response.status === 429) {
-      throw new HttpException(
-        {
-          code: 'RATE_LIMITED',
-          message: 'DataGSM 호출 한도를 넘었습니다',
-          retryAfter: response.headers.get('retry-after'),
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
+      throw rateLimited(
+        'DataGSM 호출 한도를 넘었습니다',
+        response.headers.get('retry-after'),
       );
     }
     const body = (await response.json().catch(() => null)) as {

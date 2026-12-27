@@ -1,6 +1,6 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
-// DataGSM 학생 명단의 사본. 게시 대상(#14)이 id로 참조하므로 사라진 학생도 행은 지우지 않고 active만 끈다
+// DataGSM 학생 명단의 사본. 게시 대상이 id로 참조하므로 사라진 학생도 행은 지우지 않고 active만 끈다
 @Entity('roster_students')
 @Index('uq_roster_students_datagsm_id', ['datagsmId'], { unique: true })
 @Index('idx_roster_students_grade_class', ['grade', 'classNum'])

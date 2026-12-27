@@ -47,6 +47,6 @@ export class CapacityController {
     @Param('formId', { schema: formIdSchema }) formId: number,
     @Param('responseId', { schema: responseIdSchema }) responseId: string,
   ) {
-    return this.capacity.promote(user, formId, responseId);
+    return this.capacity.checkPromotion(user, formId, responseId);
   }
 }

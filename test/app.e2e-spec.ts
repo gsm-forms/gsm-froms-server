@@ -8,6 +8,12 @@ import { Session } from './../src/auth/session.entity.js';
 import { setupApp } from './../src/setup-app.js';
 import { User } from './../src/users/user.entity.js';
 
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
+type Paths = Record<
+  string,
+  Record<string, { summary?: string; security?: object[] }>
+>;
+
 describe('App (e2e)', () => {
   let app: INestApplication<App>;
 
@@ -57,10 +63,8 @@ describe('App (e2e)', () => {
       .get('/docs-json')
       .expect(200);
     const missing: string[] = [];
-    for (const [path, item] of Object.entries<Record<string, any>>(
-      res.body.paths,
-    )) {
-      for (const [method, op] of Object.entries<any>(item)) {
+    for (const [path, item] of Object.entries(res.body.paths as Paths)) {
+      for (const [method, op] of Object.entries(item)) {
         if (!op.summary) missing.push(`${method.toUpperCase()} ${path}`);
       }
     }
@@ -78,19 +82,19 @@ describe('App (e2e)', () => {
   it('문서의 로그인 필요 여부가 실제와 같다', async () => {
     const server = app.getHttpServer();
     const { paths } = (await request(server).get('/docs-json').expect(200))
-      .body;
+      .body as { paths: Paths };
     const documented: string[] = [];
     const actual: string[] = [];
-    for (const [path, item] of Object.entries<Record<string, any>>(paths)) {
-      for (const [method, op] of Object.entries<any>(item)) {
+    for (const [path, item] of Object.entries(paths)) {
+      for (const [method, op] of Object.entries(item)) {
         const key = `${method.toUpperCase()} ${path}`;
         // 빈 요구 사항({})이 있으면 로그인하지 않아도 된다는 뜻이다
-        if (op.security?.every((s: object) => Object.keys(s).length)) {
+        if (op.security?.every((s) => Object.keys(s).length)) {
           documented.push(key);
         }
         // 잘못된 redirect라 로그인 시작이 DataGSM을 부르기 전에 400으로 끝난다
         const url = `${path.replace(/\{\w+\}/g, '1')}?redirect=//`;
-        const res = await (request(server) as any)[method](url);
+        const res = await request(server)[method as Method](url);
         if (res.status === 401) actual.push(key);
       }
     }

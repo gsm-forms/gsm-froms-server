@@ -12,7 +12,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { etag, parseIfMatch } from '../forms/etag.js';
+import { parseIfMatch, replyWithEtag } from '../forms/etag.js';
 import { formIdSchema } from '../forms/forms.schema.js';
 import type { User } from '../users/user.entity.js';
 import {
@@ -31,8 +31,6 @@ import {
 } from './questions.schema.js';
 import { QuestionsService } from './questions.service.js';
 
-type Edited<T> = Promise<{ result: T; revision: number }>;
-
 @Controller('forms/:formId')
 export class QuestionsController {
   constructor(private readonly questions: QuestionsService) {}
@@ -44,7 +42,7 @@ export class QuestionsController {
     @Body({ schema: createSectionSchema }) body: CreateSection,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.questions.createSection(user, formId, body));
+    return replyWithEtag(res, this.questions.createSection(user, formId, body));
   }
 
   @Patch('sections/:sectionId')
@@ -56,7 +54,7 @@ export class QuestionsController {
     @Body({ schema: updateSectionSchema }) body: UpdateSection,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.questions.updateSection(
         user,
@@ -77,7 +75,7 @@ export class QuestionsController {
     @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.questions.deleteSection(
         user,
@@ -95,7 +93,10 @@ export class QuestionsController {
     @Body({ schema: createQuestionSchema }) body: CreateQuestion,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(res, this.questions.createQuestion(user, formId, body));
+    return replyWithEtag(
+      res,
+      this.questions.createQuestion(user, formId, body),
+    );
   }
 
   // :questionId보다 먼저 선언해야 "order"가 id로 해석되지 않는다
@@ -108,7 +109,7 @@ export class QuestionsController {
     @Body({ schema: reorderQuestionsSchema }) body: ReorderQuestions,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.questions.reorderQuestions(
         user,
@@ -128,7 +129,7 @@ export class QuestionsController {
     @Body({ schema: updateQuestionSchema }) body: UpdateQuestion,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.questions.updateQuestion(
         user,
@@ -149,7 +150,7 @@ export class QuestionsController {
     @Headers('if-match') ifMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.reply(
+    await replyWithEtag(
       res,
       this.questions.deleteQuestion(
         user,
@@ -167,16 +168,9 @@ export class QuestionsController {
     @Param('questionId', { schema: questionIdSchema }) questionId: number,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.reply(
+    return replyWithEtag(
       res,
       this.questions.duplicateQuestion(user, formId, questionId),
     );
-  }
-
-  /** 폼이 바뀌었으니 새 ETag를 내려준다 */
-  private async reply<T>(res: Response, edited: Edited<T>) {
-    const { result, revision } = await edited;
-    res.setHeader('ETag', etag(revision));
-    return result;
   }
 }
