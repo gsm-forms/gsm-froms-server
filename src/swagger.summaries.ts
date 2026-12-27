@@ -84,6 +84,11 @@ export const SUMMARIES: Record<string, string> = {
     '대기자가 확정됐는지 확인 (승격은 자동)',
   'GET /api/v1/forms/{formId}/slots': '시간대 슬롯 목록',
   'POST /api/v1/forms/{formId}/slots': '시간대 슬롯 생성',
+  'PUT /api/v1/forms/{formId}/slots/{slotId}': '시간대 슬롯 수정',
+  'DELETE /api/v1/forms/{formId}/slots/{slotId}': '시간대 슬롯 삭제',
+  'GET /api/v1/forms/{formId}/reservations': '시간대 예약자 목록',
+  'PUT /api/v1/forms/{formId}/reservations/me': '시간대 예약·변경',
+  'DELETE /api/v1/forms/{formId}/reservations/me': '내 시간대 예약 취소',
   'POST /api/v1/forms/{formId}/votes': '투표 제출',
   'GET /api/v1/forms/{formId}/votes/result': '투표 결과',
 

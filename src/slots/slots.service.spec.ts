@@ -19,6 +19,7 @@ function setup(existing: unknown[]) {
   const tx = {
     findOne: vi.fn().mockResolvedValue({ id: 7 }),
     findOneBy: vi.fn().mockResolvedValue({ id: 7 }),
+    findBy: vi.fn().mockResolvedValue([{ slotId: 5, userId: 1 }]),
     find: vi.fn().mockResolvedValue([{ id: 5, formId: 7, ...slot }]),
     existsBy: vi.fn(async (entity: unknown) => existing.includes(entity)),
     save: vi.fn().mockResolvedValue({ id: 5 }),
@@ -55,7 +56,7 @@ describe('SlotsService', () => {
   it('멤버는 역할을, 나머지는 응답할 수 있는지를 확인하고 준다', async () => {
     const member = setup([FormMember]);
     await expect(member.service.list(user, 7)).resolves.toEqual([
-      { slotId: 5, remaining: 3, ...slot },
+      { slotId: 5, remaining: 2, mine: true, ...slot },
     ]);
     expect(member.access.requireIn).toHaveBeenCalled();
     expect(member.open).not.toHaveBeenCalled();
