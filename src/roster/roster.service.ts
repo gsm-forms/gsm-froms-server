@@ -21,7 +21,11 @@ import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
-import { requireOperator, requireStudent } from '../users/require-role.js';
+import {
+  requireEnrolled,
+  requireOperator,
+  requireStudent,
+} from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { RosterStudent } from './roster-student.entity.js';
 import { RosterSync } from './roster-sync.entity.js';
@@ -263,7 +267,7 @@ export class RosterService implements OnApplicationBootstrap {
 
   /** 이름 또는 학번으로 찾는다. 이름·학번만 돌려준다 */
   async search(user: User, query: SearchStudents) {
-    requireStudent(user);
+    requireEnrolled(user);
     if (!this.searchLimit.take(user.id)) {
       throw new HttpException(
         {

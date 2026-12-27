@@ -21,7 +21,7 @@ import { Question } from '../questions/question.entity.js';
 import { toQuestion, toSection } from '../questions/questions.view.js';
 import { checkAnswers } from '../responses/responses.rules.js';
 import type { Submit } from '../responses/responses.schema.js';
-import { requireStudent } from '../users/require-role.js';
+import { requireEnrolled } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { Template, type TemplateContent } from './template.entity.js';
 import type {
@@ -73,7 +73,7 @@ export class TemplatesService {
       kind,
     }: FromTemplate & Pick<CreateForm, 'description' | 'kind'>,
   ) {
-    requireStudent(user);
+    requireEnrolled(user);
     return this.dataSource.transaction(async (tx) => {
       const template = await tx.findOneBy(Template, {
         id: templateId,
@@ -92,6 +92,7 @@ export class TemplatesService {
   }
 
   async duplicate(user: User, formId: number, dto: Duplicate) {
+    requireEnrolled(user);
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {
       const { content } = await this.read(tx, formId);

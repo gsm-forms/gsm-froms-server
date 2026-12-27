@@ -8,8 +8,16 @@ export function requireOperator(user: User, operators: string[]) {
   }
 }
 
+/** 졸업·탈퇴생도 통과한다. 재학생만 받으려면 `requireEnrolled`를 쓴다 */
 export function requireStudent(user: User) {
   if (user.objectType !== 'STUDENT') {
     throw new ForbiddenException('학생만 사용할 수 있습니다');
+  }
+}
+
+export function requireEnrolled(user: User) {
+  requireStudent(user);
+  if (user.studentRole === 'GRADUATE' || user.studentRole === 'WITHDRAWN') {
+    throw new ForbiddenException('재학생만 사용할 수 있습니다');
   }
 }
