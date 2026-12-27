@@ -18,6 +18,7 @@ function setup(
   status?: string,
   found = status !== 'CANCELED',
   reason: string | null = null,
+  kind = 'APPLICATION',
 ) {
   const save = vi.fn();
   const notify = vi.fn();
@@ -32,6 +33,7 @@ function setup(
   };
   const service = new ApplicationsService(
     {
+      manager: { findOneBy: vi.fn().mockResolvedValue({ kind }) },
       transaction: (fn: (t: EntityManager) => unknown) =>
         fn(tx as unknown as EntityManager),
     } as unknown as DataSource,
@@ -42,7 +44,7 @@ function setup(
   );
   const review = (body: object) =>
     service.review(user, 7, 'r', reviewSchema.parse(body));
-  return { review, save, tx, notify };
+  return { service, review, save, tx, notify };
 }
 
 describe('ApplicationsService.review', () => {
@@ -109,6 +111,23 @@ describe('ApplicationsService.review', () => {
     tx.findOne.mockResolvedValue({ id: 'r', respondentId: null });
     await review({ decision: 'APPROVE' });
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('설문 폼은 목록도 검토도 NOT_APPLICATION_FORM', async () => {
+    const { service, review, save, tx, notify } = setup(
+      undefined,
+      true,
+      null,
+      'SURVEY',
+    );
+    const error = { response: { code: 'NOT_APPLICATION_FORM' } };
+    await expect(review({ decision: 'APPROVE' })).rejects.toMatchObject(error);
+    expect(save).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    tx.findOneBy.mockResolvedValue({ kind: 'SURVEY', voteMode: false });
+    await expect(
+      service.list(user, 7, { page: 1, size: 20 }),
+    ).rejects.toMatchObject(error);
   });
 
   it('취소된 신청은 409, 없는 응답은 404', async () => {

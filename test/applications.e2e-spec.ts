@@ -72,7 +72,9 @@ describe('Applications (e2e)', () => {
     waitlisted?: boolean,
   ) => {
     const formId: number = (
-      await call('post', '/forms').send({ title: '신청 폼' }).expect(201)
+      await call('post', '/forms')
+        .send({ title: '신청 폼', kind: 'APPLICATION' })
+        .expect(201)
     ).body.data.id;
     formIds.push(formId);
     const { id: sectionId } = (

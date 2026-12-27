@@ -71,7 +71,9 @@ describe('Capacity (e2e)', () => {
 
   const publish = async () => {
     const formId: number = (
-      await call('post', '/forms').send({ title: '정원 폼' }).expect(201)
+      await call('post', '/forms')
+        .send({ title: '정원 폼', kind: 'APPLICATION' })
+        .expect(201)
     ).body.data.id;
     formIds.push(formId);
     const { id: sectionId } = (
