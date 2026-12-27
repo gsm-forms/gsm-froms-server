@@ -41,8 +41,12 @@ export class DiscordController {
     @Query({ schema: callbackQuerySchema }) query: CallbackQuery,
     @Res() res: Response,
   ): Promise<void> {
-    // 사용자가 Discord 승인을 취소한 경우
-    if ('error' in query) return res.redirect(this.settingsUrl('cancelled'));
+    // 사용자가 Discord 승인을 취소한 경우. invalid_request는 쿼리가 잘못된 것이라 취소가 아니다
+    if ('error' in query) {
+      const result =
+        query.error === 'invalid_request' ? 'OAUTH_FAILED' : 'cancelled';
+      return res.redirect(this.settingsUrl(result));
+    }
     res.redirect(
       await this.discord.finishLink(user, query).then(
         () => this.settingsUrl(),
