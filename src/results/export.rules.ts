@@ -1,4 +1,5 @@
 import writeXlsxFile from 'write-excel-file/node';
+import { KST } from '../config/kst.js';
 import type { VersionContent } from '../publishing/form-version.entity.js';
 import type { Answer } from '../responses/form-response.entity.js';
 
@@ -48,10 +49,7 @@ export function toTable(
     ]),
   );
   const kst = (at: Date) =>
-    new Date(at.getTime() + 9 * 3_600_000)
-      .toISOString()
-      .slice(0, 19)
-      .replace('T', ' ');
+    new Date(at.getTime() + KST).toISOString().slice(0, 19).replace('T', ' ');
   return [
     [
       '제출 시각(KST)',

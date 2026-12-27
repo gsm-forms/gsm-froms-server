@@ -8,8 +8,6 @@ import {
 import {
   BadGatewayException,
   ConflictException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   type OnApplicationBootstrap,
@@ -33,6 +31,7 @@ import type { SearchStudents } from './roster.schema.js';
 import { rosterState } from './roster-state.js';
 import { RateLimiter } from './roster.rules.js';
 import { escapeLike } from '../config/db.js';
+import { rateLimited } from '../http/rate-limited.js';
 
 const PAGE_SIZE = 100;
 const SAVE_CHUNK = 500;
@@ -41,13 +40,9 @@ const SYNC_EVERY = 24 * 60 * 60 * 1000;
 
 const upstreamError = (error: unknown) => {
   if (error instanceof RateLimitError) {
-    return new HttpException(
-      {
-        code: 'RATE_LIMITED',
-        message: 'DataGSM 호출 한도를 넘었습니다',
-        retryAfter: error.retryAfter?.toString() ?? null,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
+    return rateLimited(
+      'DataGSM 호출 한도를 넘었습니다',
+      error.retryAfter?.toString() ?? null,
     );
   }
   // 응답 본문에 개인정보가 있을 수 있어 원인은 이름만 남긴다
@@ -269,14 +264,7 @@ export class RosterService implements OnApplicationBootstrap {
   async search(user: User, query: SearchStudents) {
     requireEnrolled(user);
     if (!this.searchLimit.take(user.id)) {
-      throw new HttpException(
-        {
-          code: 'RATE_LIMITED',
-          message: '검색을 너무 자주 하고 있습니다',
-          retryAfter: '60',
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw rateLimited('검색을 너무 자주 하고 있습니다', '60');
     }
     const qb = this.students
       .createQueryBuilder('r')
