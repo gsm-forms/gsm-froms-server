@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller.js';
 import { DataSource } from 'typeorm';
@@ -23,11 +23,15 @@ describe('AppController', () => {
       await expect(appController.health()).resolves.toEqual({ status: 'ok' });
     });
 
-    it('DB가 응답하지 않으면 503', async () => {
-      query.mockRejectedValue(new Error('down'));
+    it('DB가 응답하지 않으면 원인을 남기고 503', async () => {
+      const cause = new Error('down');
+      query.mockRejectedValue(cause);
+      const log = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
       await expect(appController.health()).rejects.toBeInstanceOf(
         ServiceUnavailableException,
       );
+      expect(log).toHaveBeenCalledWith(expect.any(String), cause);
+      log.mockRestore();
     });
   });
 });

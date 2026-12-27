@@ -1,5 +1,4 @@
-// 한국은 서머타임이 없어 UTC+9로 고정이다
-const KST = 9 * 3_600_000;
+import { KST } from '../config/kst.js';
 
 /** 제안하는 예약 시각: 마감 전날 18:00 KST */
 export function suggestedSendAt(closeAt: Date | null): Date | null {

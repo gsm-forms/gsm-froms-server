@@ -15,7 +15,7 @@ const PUBLIC = new Set([
 ]);
 // 로그인하지 않아도 되지만 하면 결과가 달라지는 라우트 (@Authenticate({ optional: true }))
 const OPTIONAL = new Set(['GET /api/v1/forms/{formId}/results/public']);
-const WRITE = new Set(['post', 'put', 'patch', 'delete']);
+const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 // 모든 성공 응답은 { data, meta }, 실패 응답은 { error }. data의 모양은 API마다 다르다.
 const ENVELOPE = {
@@ -71,23 +71,21 @@ function enrich(doc: OpenAPIObject): OpenAPIObject {
     ApiError: ERROR,
   };
   for (const [path, item] of Object.entries(doc.paths)) {
-    for (const [method, op] of Object.entries(item)) {
-      if (typeof op !== 'object' || !op || Array.isArray(op)) continue;
-      const operation = op as Record<string, any>;
+    for (const method of METHODS) {
+      const operation = item[method];
+      if (!operation) continue;
       const key = `${method.toUpperCase()} ${path}`;
       operation.summary ??= SUMMARIES[key];
       if (!PUBLIC.has(key)) {
         operation.security = [
-          WRITE.has(method) ? { session: [], csrf: [] } : { session: [] },
+          method === 'get' ? { session: [] } : { session: [], csrf: [] },
           ...(OPTIONAL.has(key) ? [{}] : []),
         ];
       }
-      for (const [status, response] of Object.entries(
-        operation.responses ?? {},
-      )) {
-        const r = response as Record<string, any>;
-        if (status.startsWith('2') && status !== '204' && !r.content) {
-          r.content = {
+      for (const [status, response] of Object.entries(operation.responses)) {
+        if (!response || '$ref' in response) continue;
+        if (status.startsWith('2') && status !== '204' && !response.content) {
+          response.content = {
             'application/json': {
               schema: { $ref: '#/components/schemas/ApiResponse' },
             },

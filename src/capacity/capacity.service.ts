@@ -111,7 +111,7 @@ export class CapacityService {
   }
 
   /** 승격은 제출 순서로 저절로 일어난다. 여기서는 이 응답이 확정됐는지 확인해 준다 */
-  async promote(user: User, formId: number, responseId: string) {
+  async checkPromotion(user: User, formId: number, responseId: string) {
     await this.access.require(formId, user, 'OWNER');
     return this.dataSource.transaction(async (tx) => {
       if (!(await tx.existsBy(FormResponse, { id: responseId, formId }))) {

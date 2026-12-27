@@ -5,7 +5,6 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
-  HttpStatus,
   Injectable,
   Logger,
 } from '@nestjs/common';
@@ -23,6 +22,7 @@ import type { User } from '../users/user.entity.js';
 import { DiscordLink } from './discord-link.entity.js';
 import { DISCORD_PROVIDER } from './discord.provider.js';
 import { isDuplicateEntry } from '../config/db.js';
+import { rateLimited } from '../http/rate-limited.js';
 
 const upstreamError = (message = 'Discord 서버 참여를 확인하지 못했습니다') =>
   new BadGatewayException(message);
@@ -293,13 +293,9 @@ export class DiscordService {
     // 10007 Unknown Member. 다른 404(길드 ID 오류 등)는 설정 문제다
     if (response.status === 404 && body?.code === 10007) return false;
     if (response.status === 429) {
-      throw new HttpException(
-        {
-          code: 'RATE_LIMITED',
-          message: 'Discord 호출 한도를 넘었습니다',
-          retryAfter: response.headers.get('retry-after'),
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
+      throw rateLimited(
+        'Discord 호출 한도를 넘었습니다',
+        response.headers.get('retry-after'),
       );
     }
     this.logger.warn(

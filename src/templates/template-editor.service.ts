@@ -9,8 +9,6 @@ import {
   referencedByLogic,
 } from '../logic/logic.rules.js';
 import type { SaveLogic } from '../logic/logic.schema.js';
-import type { FormSection } from '../questions/form-section.entity.js';
-import type { Question } from '../questions/question.entity.js';
 import {
   applyOrder,
   applyQuestionPatch,
@@ -32,7 +30,12 @@ import type {
   UpdateQuestion,
   UpdateSection,
 } from '../questions/questions.schema.js';
-import { toQuestion, toSection } from '../questions/questions.view.js';
+import {
+  type QuestionContent,
+  type SectionContent,
+  toQuestion,
+  toSection,
+} from '../questions/questions.view.js';
 import type { User } from '../users/user.entity.js';
 import { Template } from './template.entity.js';
 import type { UpdateTemplate } from './templates.schema.js';
@@ -47,8 +50,8 @@ const templateNotFound = () =>
 interface Draft {
   name: string;
   description: string | null;
-  sections: FormSection[];
-  questions: Question[];
+  sections: SectionContent[];
+  questions: QuestionContent[];
   logic: Template['content']['logic'];
   nextIds: { section: number; question: number };
 }
@@ -58,18 +61,16 @@ const maxId = (list: { id: number }[]) => Math.max(0, ...list.map((x) => x.id));
 const toDraft = ({ name, content }: Template): Draft => ({
   name,
   description: content.description,
-  sections: content.sections.map(
-    ({ order, ...s }) => ({ ...s, position: order }) as FormSection,
-  ),
-  questions: content.questions.map(
-    ({ order, options, rows, ...q }) =>
-      ({
-        ...q,
-        options: options.length ? options : null,
-        rows: rows.length ? rows : null,
-        position: order,
-      }) as Question,
-  ),
+  sections: content.sections.map(({ order, ...s }) => ({
+    ...s,
+    position: order,
+  })),
+  questions: content.questions.map(({ order, options, rows, ...q }) => ({
+    ...q,
+    options: options.length ? options : null,
+    rows: rows.length ? rows : null,
+    position: order,
+  })),
   logic: content.logic,
   nextIds: content.nextIds ?? {
     section: maxId(content.sections) + 1,
@@ -180,11 +181,12 @@ export class TemplateEditorService {
       if (draft.sections.length >= MAX_SECTIONS) {
         throw limitExceeded('섹션', MAX_SECTIONS, '템플릿');
       }
-      const section = {
+      const section: SectionContent = {
         id: draft.nextIds.section++,
         title: dto.title,
         description: dto.description ?? null,
-      } as FormSection;
+        position: 0, // place()가 정한다
+      };
       place(draft.sections, section, dto.order);
       draft.sections.push(section);
       return () => ({ id: section.id });
@@ -239,7 +241,7 @@ export class TemplateEditorService {
       if (!draft.sections.some((s) => s.id === dto.sectionId)) {
         throw sectionNotFound();
       }
-      const question = {
+      const question: QuestionContent = {
         id: draft.nextIds.question++,
         sectionId: dto.sectionId,
         type: dto.type,
@@ -249,7 +251,8 @@ export class TemplateEditorService {
         options: withIds(dto.options),
         rows: withIds(dto.rows),
         validation: dto.validation ?? null,
-      } as Question;
+        position: 0, // place()가 정한다
+      };
       checkQuestion(question);
       assertRoom(draft);
       place(questionsIn(draft, dto.sectionId), question, dto.order);
@@ -293,7 +296,7 @@ export class TemplateEditorService {
     return this.edit(user, templateId, undefined, (draft) => {
       const q = findQuestion(draft, questionId);
       assertRoom(draft);
-      const copy: Question = Object.assign({}, q, {
+      const copy: QuestionContent = Object.assign({}, q, {
         id: draft.nextIds.question++,
         options: copyChoices(q.options),
         rows: copyChoices(q.rows),

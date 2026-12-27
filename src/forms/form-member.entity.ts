@@ -12,7 +12,7 @@ import { Form } from './form.entity.js';
 
 export type FormRole = 'OWNER' | 'EDITOR' | 'RESULT_MANAGER' | 'VIEWER';
 
-// 폼에 대한 사용자의 역할. 폼을 만들면 만든 사람이 OWNER로 들어가고, 공동작업자(#19)도 여기에 추가한다
+// 폼에 대한 사용자의 역할. 폼을 만들면 만든 사람이 OWNER로 들어가고, 공동작업자도 여기에 추가한다
 @Entity('form_members')
 @Index('idx_form_members_user', ['userId'])
 export class FormMember {
