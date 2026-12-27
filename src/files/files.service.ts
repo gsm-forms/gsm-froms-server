@@ -67,6 +67,7 @@ export class FilesService {
     }
     const { id } = await this.dataSource.transaction(async (tx) => {
       await lockForm(tx, formId);
+      await this.access.requireIn(tx, formId, user, 'OWNER', 'EDITOR');
       return this.reserve(tx, file, {
         formId,
         questionId: null,
