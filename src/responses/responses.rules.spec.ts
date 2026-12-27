@@ -139,6 +139,64 @@ describe('checkAnswers', () => {
     ]);
   });
 
+  it('이동 규칙은 combine으로 묶지 않고, 같은 섹션에서 먼저 맞는 규칙을 따른다', () => {
+    const rule = {
+      operator: 'EQUALS' as const,
+      action: 'GO_TO_SECTION' as const,
+      sourceQuestionId: 1,
+      combine: 'AND' as const,
+    };
+    const questions = [
+      question(1, { type: 'SINGLE_CHOICE', options }),
+      question(2, { sectionId: 2 }),
+      question(3, { sectionId: 3 }),
+    ];
+    const same = content(questions, [
+      { ...rule, id: 'r1', value: 'a', targetId: 3 },
+      { ...rule, id: 'r2', value: 'b', targetId: 3 },
+    ]);
+    for (const value of ['a', 'b']) {
+      const answers = [
+        { questionId: 1, value },
+        { questionId: 3, value: 'x' },
+      ];
+      expect(checkAnswers(same, answers)).toHaveLength(2);
+    }
+    const first = content(questions, [
+      { ...rule, id: 'r1', value: 'a', targetId: 2 },
+      { ...rule, id: 'r2', value: 'a', targetId: 3 },
+    ]);
+    expect(
+      failed(() => checkAnswers(first, [{ questionId: 1, value: 'a' }])),
+    ).toEqual(['answers.2', 'answers.3']);
+  });
+
+  it.each<[VersionContent['logic'][number]['operator'], string[], string[]]>([
+    ['NOT_EQUALS', ['a'], []],
+    ['CONTAINS', ['a', 'b'], ['a']],
+  ])('%s %o 조건은 답이 %o여도 참이다', (operator, value, picked) => {
+    const form = content(
+      [
+        question(1, { type: 'MULTI_CHOICE', options, required: false }),
+        question(2),
+      ],
+      [
+        {
+          id: 'r',
+          sourceQuestionId: 1,
+          operator,
+          value,
+          action: 'SHOW',
+          targetId: 2,
+          combine: 'AND',
+        },
+      ],
+    );
+    expect(
+      failed(() => checkAnswers(form, [{ questionId: 1, value: picked }])),
+    ).toEqual(['answers.2']);
+  });
+
   it('정규식 질문이 200개여도 서버를 오래 멈추지 않고, 정상 답은 모두 통과한다', () => {
     const submit = (regex: string, value: string) => {
       const ids = Array.from({ length: 200 }, (_, i) => i + 1);
