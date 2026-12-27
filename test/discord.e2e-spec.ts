@@ -188,7 +188,11 @@ describe('Discord (e2e)', () => {
 
   it('code나 state가 없는 콜백은 취소가 아니라 OAUTH_FAILED', async () => {
     const started = await authorize();
-    for (const query of [{ state: started.state }, { code: 'code' }]) {
+    const queries: Record<string, string>[] = [
+      { state: started.state },
+      { code: 'code' },
+    ];
+    for (const query of queries) {
       expectFailure(await callback(started, 0, query), 'OAUTH_FAILED');
     }
   });

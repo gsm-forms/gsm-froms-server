@@ -91,15 +91,12 @@ export class FilesService {
     const { saved, replaced } = await this.dataSource.transaction(
       async (tx) => {
         // 폼 합계 용량을 동시 업로드가 함께 넘지 않게 폼 행을 잠근다
-        const form = await tx.findOne(Form, {
-          where: { id: formId },
-          lock: { mode: 'pessimistic_write' },
-        });
+        const form = await lockForm(tx, formId);
         const { content } = await openForm(tx, user, form);
         if (await tx.existsBy(FormSubmission, { formId, userId: user.id })) {
           // 아직 수정할 수 있는 응답이면 바꿀 파일을 올릴 수 있다
           const editable =
-            !editBlockReason(form!, new Date()) &&
+            !editBlockReason(form, new Date()) &&
             (await tx.existsBy(FormResponse, {
               formId,
               respondentId: user.id,

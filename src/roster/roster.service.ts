@@ -146,7 +146,7 @@ export class RosterService implements OnApplicationBootstrap {
         finishedAt: null,
       });
       const first = await this.fetchPage(client, 0).catch(async (error) => {
-        await this.finish(sync, 'FAILED');
+        await this.finish(sync);
         throw error;
       });
       void this.syncRest(client, sync, first, lock);
@@ -157,17 +157,16 @@ export class RosterService implements OnApplicationBootstrap {
     }
   }
 
-  /** 잠금을 잡을 수 있다면 SYNCING으로 남은 행은 서버가 죽어 끝나지 못한 것이라 실패로 바꾼다. 바꿨으면 true */
-  private async failOrphaned(held?: Lock, id?: number): Promise<boolean> {
+  /** 잠금을 잡을 수 있다면 SYNCING으로 남은 행은 서버가 죽어 끝나지 못한 것이라 실패로 바꾼다 */
+  private async failOrphaned(held?: Lock, id?: number): Promise<void> {
     const lock = held ?? (await this.locks.acquire(LOCK_KEY));
-    if (!lock) return false;
+    if (!lock) return;
     try {
       // 조회가 본 행만 바꾼다. 그 사이 새로 시작된 실행은 건드리지 않는다
       await this.syncs.update(
         id ? { id, state: 'SYNCING' } : { state: 'SYNCING' },
         { state: 'FAILED', finishedAt: new Date() },
       );
-      return true;
     } finally {
       if (!held) await this.release(lock);
     }
@@ -197,7 +196,7 @@ export class RosterService implements OnApplicationBootstrap {
     } catch (error) {
       // 문자열로 바꾸면 SafeLogger가 DB 오류의 개인정보를 가리지 못한다
       this.logger.error('명단 동기화 실패', error);
-      await this.finish(sync, 'FAILED').catch((error: unknown) => {
+      await this.finish(sync).catch((error: unknown) => {
         this.logger.error('명단 동기화 실패 기록 실패', error);
       });
     } finally {
@@ -206,10 +205,10 @@ export class RosterService implements OnApplicationBootstrap {
   }
 
   // 이미 다른 실행이 실패로 바꾼 행은 건드리지 않는다
-  private finish(sync: RosterSync, state: 'FAILED') {
+  private finish(sync: RosterSync) {
     return this.syncs.update(
       { id: sync.id, state: 'SYNCING' },
-      { state, finishedAt: new Date() },
+      { state: 'FAILED', finishedAt: new Date() },
     );
   }
 
