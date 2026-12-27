@@ -128,6 +128,19 @@ describe('Reports (e2e)', () => {
     const blocked = await status('RESUME').expect(409);
     expect(blocked.body.error.code).toBe('FORM_SUSPENDED');
 
+    // 게시한 뒤 고치고 있는 제목은 신고 목록에 나오지 않는다
+    const { headers } = await call(owner, 'get', `/forms/${formId}`).expect(200);
+    await call(owner, 'patch', `/forms/${formId}`)
+      .set('If-Match', headers.etag)
+      .send({ title: '고친 제목' })
+      .expect(200);
+    const edited = await call(operator, 'get', '/admin/reports?size=100').expect(
+      200,
+    );
+    expect(edited.body.data).toContainEqual(
+      expect.objectContaining({ reportId, formTitle: '사칭 폼' }),
+    );
+
     const remove = () => call(owner, 'delete', `/forms/${formId}`);
     const kept = await remove().expect(409);
     expect(kept.body.error.code).toBe('HAS_REPORTS');

@@ -10,6 +10,7 @@ import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
+import { publishedTitles } from '../publishing/published-titles.js';
 import { requireOperator, requireStudent } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { FormReport } from './form-report.entity.js';
@@ -62,17 +63,21 @@ export class ReportsService {
     const [rows, totalCount] = await this.dataSource
       .getRepository(FormReport)
       .findAndCount({
-        relations: { form: true },
         where: status && { status }, // TypeORM은 undefined 조건에 예외를 던진다
         order: { id: 'DESC' },
         skip: (page - 1) * size,
         take: size,
       });
+    // form.title은 편집 중인 제목이라 게시한 제목을 따로 읽는다
+    const titles = await publishedTitles(
+      this.dataSource.manager,
+      rows.map((r) => r.formId),
+    );
     return new Page(
       rows.map((r) => ({
         reportId: r.id,
         formId: r.formId,
-        formTitle: r.form.title,
+        formTitle: titles.get(r.formId)!,
         reason: r.reason,
         detail: r.detail,
         status: r.status,
