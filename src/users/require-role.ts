@@ -8,8 +8,13 @@ export function requireOperator(user: User, operators: string[]) {
   }
 }
 
+/** 재학생만 통과시킨다. 졸업·탈퇴해도 objectType은 STUDENT로 남는다 */
 export function requireStudent(user: User) {
-  if (user.objectType !== 'STUDENT') {
-    throw new ForbiddenException('학생만 사용할 수 있습니다');
+  if (
+    user.objectType !== 'STUDENT' ||
+    user.studentRole === 'GRADUATE' ||
+    user.studentRole === 'WITHDRAWN'
+  ) {
+    throw new ForbiddenException('재학생만 사용할 수 있습니다');
   }
 }

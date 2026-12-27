@@ -92,6 +92,7 @@ export class TemplatesService {
   }
 
   async duplicate(user: User, formId: number, dto: Duplicate) {
+    requireStudent(user);
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
     return this.dataSource.transaction(async (tx) => {
       const { content } = await this.read(tx, formId);

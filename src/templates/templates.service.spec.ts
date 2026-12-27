@@ -83,6 +83,22 @@ describe('TemplatesService', () => {
     expect(tx.save).not.toHaveBeenCalled();
   });
 
+  it('졸업·탈퇴생은 템플릿과 복제로 폼을 만들 수 없다', async () => {
+    const { service, tx } = setup(template);
+    const graduate = {
+      id: 1,
+      objectType: 'STUDENT',
+      studentRole: 'GRADUATE',
+    } as User;
+    await expect(
+      service.createForm(graduate, 5, { title: '새 폼' }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(service.duplicate(graduate, 5, {})).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(tx.save).not.toHaveBeenCalled();
+  });
+
   it('목록에는 id·이름·만든 시각만 담는다', async () => {
     await expect(setup(null).service.list(user)).resolves.toEqual([
       { id: 1, name: '템플릿', createdAt: new Date(0) },
