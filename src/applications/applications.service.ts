@@ -165,7 +165,7 @@ export class ApplicationsService {
           0,
           1000,
         ),
-        link: null,
+        link: `/forms/${formId}/submission`,
         // 결정이 바뀌었다가 돌아오면 다시 알린다
         dedupeKey: `review:${responseId}:${Date.now()}`,
       });

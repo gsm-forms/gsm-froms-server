@@ -86,6 +86,7 @@ describe('ApplicationsService.review', () => {
       expect.objectContaining({
         userId: 2,
         type: 'APPLICATION_REJECTED',
+        link: '/forms/7/submission',
         body: "'신청 폼' 신청이 반려되었어요.\n사유: 정원 초과",
       }),
     );

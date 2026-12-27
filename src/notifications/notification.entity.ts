@@ -36,6 +36,7 @@ export class Notification {
   @Column({ type: 'varchar', length: 1000 })
   body: string;
 
+  // 프론트 안의 경로('/'로 시작). 프론트는 다른 값이면 무시한다
   @Column({ type: 'varchar', length: 500, nullable: true })
   link: string | null;
 

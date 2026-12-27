@@ -110,7 +110,8 @@ export class CollaboratorsService {
         type: 'COLLABORATOR_INVITED',
         title: '공동작업에 초대받았어요',
         body: `'${invited.formTitle}' 폼의 공동작업 초대가 도착했어요.`,
-        link: null,
+        // 수락하기 전에는 폼을 열 수 없어, 받은 초대가 보이는 홈으로 보낸다
+        link: '/',
         // 다시 초대하면 같은 행을 되살리므로 시각으로 구분한다
         dedupeKey: `invite:${invited.id}:${Date.now()}`,
       });

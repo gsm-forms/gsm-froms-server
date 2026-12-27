@@ -117,7 +117,9 @@ describe('Collaborators (e2e)', () => {
       'ALREADY_INVITED',
     );
     const inbox = await call(guestSid, 'get', '/notifications').expect(200);
-    expect(inbox.body.data).toMatchObject([{ type: 'COLLABORATOR_INVITED' }]);
+    expect(inbox.body.data).toMatchObject([
+      { type: 'COLLABORATOR_INVITED', link: '/' },
+    ]);
     // 수락하기 전에는 권한이 없다
     await call(guestSid, 'get', `/forms/${formId}`).expect(404);
     const received = await call(guestSid, 'get', '/invitations').expect(200);
