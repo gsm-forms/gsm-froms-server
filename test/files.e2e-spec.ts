@@ -237,20 +237,33 @@ describe('Files (e2e)', () => {
     await submit([a, await id('c.pdf')]).expect(201);
   });
 
-  it('한 사람이 올리는 응답 파일은 합쳐서 50MB까지다', async () => {
+  it('한 사람이 제출 전에 올리는 파일은 설정만큼, 최대 100MB까지다', async () => {
     const twenty = Buffer.alloc(20 * 1024 * 1024);
     const { upload } = await publishFileForm(undefined, { maxFiles: 10 });
     const { fileId } = (await upload('a.pdf', twenty).expect(201)).body.data;
-    await upload('b.pdf', twenty).expect(201);
-    const over = await upload('c.pdf', twenty).expect(413);
+    for (const name of ['b.pdf', 'c.pdf', 'd.pdf', 'e.pdf']) {
+      await upload(name, twenty).expect(201);
+    }
+    const over = await upload('f.pdf', twenty).expect(413);
     expect(over.body.error.code).toBe('FILE_TOO_LARGE');
     await call('delete', `/files/${fileId}`, sids[1]).expect(204);
-    await upload('c.pdf', twenty).expect(201);
+    await upload('f.pdf', twenty).expect(201);
 
     // 하나만 받는 질문에서 바꿔 올릴 때는 이전 파일을 세지 않는다
     const single = await publishFileForm();
     for (const name of ['a.pdf', 'b.pdf', 'c.pdf']) {
       await single.upload(name, twenty).expect(201);
+    }
+  });
+
+  it('제출한 파일은 1인 한도에 넣지 않아 계속 바꿀 수 있다', async () => {
+    const twenty = Buffer.alloc(20 * 1024 * 1024);
+    const { upload, submit, edit } = await publishFileForm({ allowEdit: true });
+    const id = async (name: string) =>
+      (await upload(name, twenty).expect(201)).body.data.fileId as string;
+    await submit([await id('a.pdf')]).expect(201);
+    for (const name of ['b.pdf', 'c.pdf', 'd.pdf']) {
+      await edit([await id(name)]).expect(200);
     }
   });
 

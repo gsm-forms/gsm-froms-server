@@ -38,9 +38,9 @@ import {
   DEFAULT_MAX_FILES,
   imageType,
   MAX_FORM_BYTES,
-  MAX_UPLOADER_BYTES,
   notAllowed,
   tooLarge,
+  uploaderLimit,
 } from './files.rules.js';
 import { lockForm } from '../forms/form-edit.js';
 
@@ -142,6 +142,7 @@ export class FilesService {
           file,
           { formId, questionId, uploaderId: user.id },
           replaced.map(({ id }) => id),
+          uploaderLimit(content.questions),
         );
         return { saved, replaced };
       },
@@ -223,6 +224,8 @@ export class FilesService {
     file: Upload,
     owner: Pick<StoredFile, 'formId' | 'questionId' | 'uploaderId'>,
     replacedIds: string[] = [],
+    // 표지는 1인 한도를 보지 않는다
+    limit = 0,
   ) {
     const used = await tx.sum(StoredFile, 'size', { formId: owner.formId! });
     if (Number(used) + file.size > MAX_FORM_BYTES) {
@@ -233,12 +236,14 @@ export class FilesService {
         formId: owner.formId!,
         uploaderId: owner.uploaderId!,
         questionId: Not(IsNull()),
+        // 제출한 파일까지 세면 교체한 이전 파일이나 지금 파일 때문에 다음 교체가 막힌다
+        responseId: IsNull(),
         // 곧 지워질 파일은 세지 않는다
         id: Not(In(replacedIds)),
       });
-      if (Number(mine) + file.size > MAX_UPLOADER_BYTES) {
+      if (Number(mine) + file.size > limit) {
         throw tooLarge(
-          `한 사람이 이 폼에 올릴 수 있는 파일은 모두 합쳐 ${MAX_UPLOADER_BYTES / 1024 / 1024}MB까지입니다`,
+          `제출하기 전에 올릴 수 있는 파일은 모두 합쳐 ${limit / 1024 / 1024}MB까지입니다`,
         );
       }
     }
