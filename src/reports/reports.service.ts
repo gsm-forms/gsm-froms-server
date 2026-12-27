@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, In } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import { formNotFound } from '../forms/form-access.service.js';
+import { lockForm } from '../forms/form-edit.js';
 import { Form } from '../forms/form.entity.js';
 import { Page } from '../http/page.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
@@ -35,10 +36,7 @@ export class ReportsService {
     requireStudent(user);
     return this.dataSource.transaction(async (tx) => {
       // 폼 삭제·신고 처리와 같은 잠금이라 접수한 신고가 사라지거나 처리된 신고가 바뀌지 않는다
-      await tx.findOne(Form, {
-        where: { id: formId },
-        lock: { mode: 'pessimistic_write' },
-      });
+      await lockForm(tx, formId);
       // 초안은 있는지도 알려주지 않는다
       if (!(await tx.existsBy(FormVersion, { formId }))) throw formNotFound();
       const pending = await tx.findOneBy(FormReport, {
@@ -100,10 +98,7 @@ export class ReportsService {
     if (!found) throw reportNotFound();
     return this.dataSource.transaction(async (tx) => {
       // 게시 상태 변경(PublishingService)과 같은 잠금이라 정지와 재개가 엇갈리지 않는다
-      await tx.findOne(Form, {
-        where: { id: found.formId },
-        lock: { mode: 'pessimistic_write' },
-      });
+      await lockForm(tx, found.formId);
       const report = await tx.findOneBy(FormReport, { id: reportId });
       if (!report) throw reportNotFound();
       if (!canHandle(report.status, action)) {

@@ -1,5 +1,6 @@
 import type { HttpException } from '@nestjs/common';
 import type { VersionContent } from '../publishing/form-version.entity.js';
+import type { Answer } from './form-response.entity.js';
 import {
   assertEditable,
   checkAnswers,
@@ -216,7 +217,7 @@ describe('checkAnswers', () => {
     expect(submit('^\\d+$', '12')).toHaveLength(200);
   });
 
-  it.each<[Partial<Question>, unknown, unknown]>([
+  it.each<[Partial<Question>, Answer['value'], Answer['value']]>([
     [{ validation: { regex: '^\\d+$' } }, '12', 'ab'],
     [{ validation: { regex: '^(a+)+$' } }, 'aaa', `${'a'.repeat(40)}!`],
     [{ type: 'NUMBER', validation: { integer: true, max: 3 } }, 3, 1.5],

@@ -8,8 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import { storageKey } from '../files/file-url.js';
 import { StoredFile } from '../files/file.entity.js';
-import { FormAccess, formNotFound } from '../forms/form-access.service.js';
+import { FormAccess } from '../forms/form-access.service.js';
 import { loadContent } from '../forms/form-content.js';
+import { findForm } from '../forms/form-edit.js';
 import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import type { CreateForm } from '../forms/forms.schema.js';
@@ -143,8 +144,7 @@ export class TemplatesService {
 
   /** 한 트랜잭션(REPEATABLE READ 스냅샷)에서 읽는다 */
   private async read(tx: EntityManager, formId: number) {
-    const form = await tx.findOneBy(Form, { id: formId });
-    if (!form) throw formNotFound();
+    const form = await findForm(tx, formId);
     const { sections, questions, rules } = await loadContent(tx, formId);
     const cover = form.coverFileId
       ? await tx.findOneBy(StoredFile, { id: form.coverFileId })

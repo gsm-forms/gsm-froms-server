@@ -45,6 +45,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm build
+      - run: pnpm exec tsc --noEmit # 빌드에서 빠지는 spec과 test/의 타입 검사
       - run: pnpm test
       - run: pnpm typeorm migration:run
       - run: pnpm typeorm migration:revert # 마지막 마이그레이션의 down() 확인
