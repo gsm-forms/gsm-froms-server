@@ -13,6 +13,7 @@ import {
   DataSource,
   type EntityManager,
   type FindOptionsWhere,
+  In,
   IsNull,
   LessThan,
   Not,
@@ -37,6 +38,7 @@ import {
   DEFAULT_MAX_FILES,
   imageType,
   MAX_FORM_BYTES,
+  MAX_UPLOADER_BYTES,
   notAllowed,
   tooLarge,
 } from './files.rules.js';
@@ -136,12 +138,14 @@ export class FilesService {
             })),
           });
         }
-        const saved = await this.reserve(tx, file, {
-          formId,
-          questionId,
-          uploaderId: user.id,
-        });
-        return { saved, replaced: maxFiles > 1 ? [] : pending };
+        const replaced = maxFiles > 1 ? [] : pending;
+        const saved = await this.reserve(
+          tx,
+          file,
+          { formId, questionId, uploaderId: user.id },
+          replaced.map(({ id }) => id),
+        );
+        return { saved, replaced };
       },
     );
     await this.write(saved.id, file, 'application/octet-stream');
@@ -220,10 +224,25 @@ export class FilesService {
     tx: EntityManager,
     file: Upload,
     owner: Pick<StoredFile, 'formId' | 'questionId' | 'uploaderId'>,
+    replacedIds: string[] = [],
   ) {
     const used = await tx.sum(StoredFile, 'size', { formId: owner.formId! });
     if (Number(used) + file.size > MAX_FORM_BYTES) {
       throw tooLarge('이 폼에 올릴 수 있는 파일 용량을 넘었습니다');
+    }
+    if (owner.questionId !== null) {
+      const mine = await tx.sum(StoredFile, 'size', {
+        formId: owner.formId!,
+        uploaderId: owner.uploaderId!,
+        questionId: Not(IsNull()),
+        // 곧 지워질 파일은 세지 않는다
+        id: Not(In(replacedIds)),
+      });
+      if (Number(mine) + file.size > MAX_UPLOADER_BYTES) {
+        throw tooLarge(
+          `한 사람이 이 폼에 올릴 수 있는 파일은 모두 합쳐 ${MAX_UPLOADER_BYTES / 1024 / 1024}MB까지입니다`,
+        );
+      }
     }
     const saved = {
       ...owner,
