@@ -261,10 +261,13 @@ describe('Auth (e2e)', () => {
     expect(res.headers.location).toBe(failed('OAUTH_FAILED'));
   });
 
-  it('code 없는 콜백은 400 VALIDATION_FAILED', async () => {
+  it.each([
+    ['code 없음', { state: 's' }],
+    ['state 없음', { code: 'c' }],
+  ])('콜백에 %s: JSON 대신 로그인 화면으로', async (_, query) => {
     const login = await startLogin();
-    const res = await callback(login, { state: login.state }).expect(400);
-    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    const res = await callback(login, query).expect(302);
+    expect(res.headers.location).toBe(failed('OAUTH_FAILED'));
   });
 
   it.each([

@@ -85,15 +85,18 @@ export const redirectSchema = z
   .max(2048)
   .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/);
 
-export const callbackQuerySchema = z.union([
-  // 사용자가 동의를 거부하는 등 DataGSM이 실패를 돌려보낸 경우
-  z.object({ error: z.string().max(256) }),
-  z.object({
-    code: z.string().min(1).max(2048),
-    state: z.string().min(1).max(256),
-    iss: z.string().max(512).optional(),
-  }),
-]);
+export const callbackQuerySchema = z
+  .union([
+    // 사용자가 동의를 거부하는 등 인증 제공자가 실패를 돌려보낸 경우
+    z.object({ error: z.string().max(256) }),
+    z.object({
+      code: z.string().min(1).max(2048),
+      state: z.string().min(1).max(256),
+      iss: z.string().max(512).optional(),
+    }),
+  ])
+  // 브라우저가 직접 여는 주소라 400 JSON을 내지 않고, 실패 응답으로 바꿔 콜백이 프론트로 보내게 한다
+  .catch({ error: 'invalid_request' });
 export type CallbackQuery = z.infer<typeof callbackQuerySchema>;
 
 // ID Token claim과 합쳐진 userinfo를 users 행으로. 문서: https://docs.datagsm.kr/oauth/http/userinfo

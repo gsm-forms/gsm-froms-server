@@ -186,6 +186,13 @@ describe('Discord (e2e)', () => {
     expect((await get('/discord')).body.data.linked).toBe(false);
   });
 
+  it('code나 state가 없는 콜백은 취소가 아니라 OAUTH_FAILED', async () => {
+    const started = await authorize();
+    for (const query of [{ state: started.state }, { code: 'code' }]) {
+      expectFailure(await callback(started, 0, query), 'OAUTH_FAILED');
+    }
+  });
+
   const unlink = () =>
     request(app.getHttpServer())
       .delete('/api/v1/users/me/discord')
