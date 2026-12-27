@@ -1,16 +1,23 @@
-import { requireStudent } from './require-role.js';
+import { requireEnrolled, requireStudent } from './require-role.js';
 import type { User } from './user.entity.js';
 
-describe('requireStudent', () => {
-  it.each<[Partial<User>, boolean]>([
-    [{ objectType: 'STUDENT', studentRole: 'GENERAL_STUDENT' }, true],
-    [{ objectType: 'STUDENT', studentRole: 'STUDENT_COUNCIL' }, true],
-    [{ objectType: 'STUDENT', studentRole: 'GRADUATE' }, false],
-    [{ objectType: 'STUDENT', studentRole: 'WITHDRAWN' }, false],
-    [{ objectType: 'TEACHER', studentRole: null }, false],
-  ])('%o → %s', (user, allowed) => {
-    const check = () => requireStudent(user as User);
-    if (allowed) expect(check).not.toThrow();
-    else expect(check).toThrow('재학생만 사용할 수 있습니다');
+describe('requireStudent, requireEnrolled', () => {
+  it.each<[Partial<User>, boolean, boolean]>([
+    [{ objectType: 'STUDENT', studentRole: 'GENERAL_STUDENT' }, true, true],
+    [{ objectType: 'STUDENT', studentRole: 'STUDENT_COUNCIL' }, true, true],
+    [{ objectType: 'STUDENT', studentRole: 'GRADUATE' }, true, false],
+    [{ objectType: 'STUDENT', studentRole: 'WITHDRAWN' }, true, false],
+    [{ objectType: 'TEACHER', studentRole: null }, false, false],
+  ])('%o → 학생 %s, 재학생 %s', (user, student, enrolled) => {
+    const passes = (check: (user: User) => void) => {
+      try {
+        check(user as User);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(passes(requireStudent)).toBe(student);
+    expect(passes(requireEnrolled)).toBe(enrolled);
   });
 });
