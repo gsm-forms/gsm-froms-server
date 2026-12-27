@@ -376,6 +376,7 @@ export class ResponsesService {
     });
   }
 
+  /** 마감 전이면 수정을 막은 폼도, 반려된 신청도 취소하고 다시 낼 수 있다. 반려는 답을 고쳐도 유지돼 보완할 방법이 재신청뿐이다 */
   cancel(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
       const form = await lockForSubmission(tx, user, formId);
