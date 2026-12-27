@@ -14,7 +14,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 # 파일보다 DB를 먼저 뜬다. 반대로 하면 그 사이 올린 파일이 DB에만 있게 된다
 compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump -h 127.0.0.1 -u "$MYSQL_USER" --single-transaction --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"' </dev/null | gzip >"$tmp/db.sql.gz"
-compose exec -T app tar -C /app/uploads -cf - . </dev/null | gzip >"$tmp/uploads.tar.gz"
+mkdir "$tmp/raw"
+compose exec -T app tar -C /app/uploads -cf - . </dev/null | tar -xpf - -C "$tmp/raw"
+# 올린 파일은 바뀌지 않으므로, 지난 백업에도 있는 파일은 하드 링크로 남겨 용량을 한 번만 쓴다
+prev=$(find "$dir" -mindepth 2 -maxdepth 2 -path "$dir/20*Z/uploads" | sort | tail -1)
+rsync -a ${prev:+--link-dest="$(realpath "$prev")"} "$tmp/raw/" "$tmp/uploads/"
+rm -rf "$tmp/raw"
 
 # 끝까지 저장된 것만 백업으로 친다
 name=$(date -u +%Y%m%dT%H%M%SZ)

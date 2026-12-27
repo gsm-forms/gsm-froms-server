@@ -37,7 +37,7 @@ main에 머지되면 테스트(`build`)와 함께 `ghcr.io/gsm-forms/gsm-froms-s
 
 ### 백업과 복원
 
-서버의 cron이 매일 04:00(한국 시간)에 [backup.sh](.github/scripts/backup.sh)를 실행해 DB와 업로드 파일을 `~/backups/<UTC 시각>/`에 저장하고 14일치를 남깁니다. 같은 서버에만 있으므로 VM을 잃으면 함께 사라집니다. `.env.production`은 백업에 없으니 따로 보관합니다. `TOKEN_ENCRYPTION_KEY`가 없으면 복원해도 임시 저장 답과 로그인 토큰을 읽을 수 없습니다.
+서버의 cron이 매일 04:00(한국 시간)에 [backup.sh](.github/scripts/backup.sh)를 실행해 DB와 업로드 파일을 `~/backups/<UTC 시각>/`에 저장하고 14일치를 남깁니다. 업로드 파일은 `uploads/`에 두고, 지난 백업과 같은 파일은 하드 링크라 용량을 한 번만 씁니다(서버에 `rsync` 필요). 같은 서버에만 있으므로 VM을 잃으면 함께 사라집니다. `.env.production`은 백업에 없으니 따로 보관합니다. `TOKEN_ENCRYPTION_KEY`가 없으면 복원해도 임시 저장 답과 로그인 토큰을 읽을 수 없습니다.
 
 ```bash
 # 처음 한 번만 (서버 시간대는 UTC)
@@ -52,9 +52,11 @@ export IMAGE_TAG=$(docker inspect gsm-forms-app-1 --format '{{.Config.Image}}' |
 c() { docker compose --env-file .env.production -f docker-compose.prod.yml "$@"; }
 c stop app
 zcat $B/db.sql.gz | c exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE"'
-zcat $B/uploads.tar.gz | c run --rm --no-deps -T app tar -C /app/uploads -xf -
+tar -C $B/uploads -cf - . | c run --rm --no-deps -T app tar -C /app/uploads -xf -
 c up -d --wait app
 ```
+
+`uploads/` 대신 `uploads.tar.gz`가 있는 예전 백업은 `tar -C $B/uploads -cf - .` 자리에 `zcat $B/uploads.tar.gz`를 씁니다.
 
 ## 구조
 
