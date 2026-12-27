@@ -12,7 +12,7 @@ const operator = { id: 2, email: 'op@x' } as User;
 function setup(status = 'PENDING') {
   const report = { id: 5, formId: 7, status };
   const tx = {
-    findOne: vi.fn(),
+    findOne: vi.fn().mockResolvedValue({ id: 7 }),
     existsBy: vi.fn().mockResolvedValue(true),
     findOneBy: vi.fn().mockResolvedValue(report),
     save: vi.fn().mockResolvedValue({ id: 5 }),
