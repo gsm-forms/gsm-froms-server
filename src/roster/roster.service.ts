@@ -20,7 +20,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
 import {
-  requireEnrolled,
+  requireFormCreator,
   requireOperator,
   requireStudent,
 } from '../users/require-role.js';
@@ -261,7 +261,7 @@ export class RosterService implements OnApplicationBootstrap {
 
   /** 이름 또는 학번으로 찾는다. 이름·학번만 돌려준다 */
   async search(user: User, query: SearchStudents) {
-    requireEnrolled(user);
+    requireFormCreator(user);
     if (!this.searchLimit.take(user.id)) {
       throw rateLimited('검색을 너무 자주 하고 있습니다', '60');
     }

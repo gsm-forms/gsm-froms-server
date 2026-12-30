@@ -8,16 +8,21 @@ export function requireOperator(user: User, operators: string[]) {
   }
 }
 
-/** 졸업·탈퇴생도 통과한다. 재학생만 받으려면 `requireEnrolled`를 쓴다 */
+/** 졸업·탈퇴생도 통과한다 */
 export function requireStudent(user: User) {
   if (user.objectType !== 'STUDENT') {
     throw new ForbiddenException('학생만 사용할 수 있습니다');
   }
 }
 
-export function requireEnrolled(user: User) {
-  requireStudent(user);
-  if (user.studentRole === 'GRADUATE' || user.studentRole === 'WITHDRAWN') {
-    throw new ForbiddenException('재학생만 사용할 수 있습니다');
+/** 폼을 만들고 대상을 고를 수 있는 사람: 교사와 재학생 */
+export function requireFormCreator(user: User) {
+  if (user.objectType === 'TEACHER') return;
+  if (
+    user.objectType !== 'STUDENT' ||
+    user.studentRole === 'GRADUATE' ||
+    user.studentRole === 'WITHDRAWN'
+  ) {
+    throw new ForbiddenException('교사와 재학생만 사용할 수 있습니다');
   }
 }

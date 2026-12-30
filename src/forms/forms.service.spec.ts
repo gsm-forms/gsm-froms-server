@@ -49,7 +49,7 @@ describe('FormsService', () => {
   });
 
   it.each([
-    { objectType: 'TEACHER' },
+    { objectType: null },
     { objectType: 'STUDENT', studentRole: 'GRADUATE' },
   ])('%j는 만들 수 없다', (user) => {
     const { service, tx } = setup();
