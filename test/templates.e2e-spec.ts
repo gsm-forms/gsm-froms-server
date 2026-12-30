@@ -464,9 +464,9 @@ describe('Templates (e2e)', () => {
     expect(await statistics()).toEqual(before);
   });
 
-  it('학생이 아니면 폼을 만들 수 없다', async () => {
+  it('졸업생은 폼을 만들 수 없다', async () => {
     const users = db.getRepository(User);
-    await users.update(userIds[1], { objectType: 'TEACHER' });
+    await users.update(userIds[1], { studentRole: 'GRADUATE' });
     try {
       await call('post', '/forms', 1).send({ title: '폼' }).expect(403);
       await call('post', '/forms', 1)
@@ -476,7 +476,45 @@ describe('Templates (e2e)', () => {
         .send({ title: '폼' })
         .expect(403);
     } finally {
-      await users.update(userIds[1], { objectType: 'STUDENT' });
+      await users.update(userIds[1], { studentRole: 'GENERAL_STUDENT' });
+    }
+  });
+
+  it('교사는 새 폼·템플릿·복제로 폼을 만들고 학생을 검색할 수 있다', async () => {
+    const users = db.getRepository(User);
+    const { studentRole, studentNumber, grade, classNum } =
+      await users.findOneByOrFail({ id: userIds[1] });
+    await users.update(userIds[1], {
+      objectType: 'TEACHER',
+      studentRole: null,
+      studentNumber: null,
+      grade: null,
+      classNum: null,
+    });
+    const make = async (path: string, body: object = {}) => {
+      const { id } = (await call('post', path, 1).send(body).expect(201)).body
+        .data;
+      formIds.push(id);
+      return id as number;
+    };
+    try {
+      const id = await make('/forms', { title: '교사 폼' });
+      await make(`/forms/${id}/duplicate`);
+      const { templateId } = (
+        await call('post', `/forms/${id}/template`, 1)
+          .send({ name: '교사 템플릿' })
+          .expect(201)
+      ).body.data;
+      await make(`/templates/${templateId}/forms`, { title: '템플릿 폼' });
+      await call('get', '/students', 1).expect(200);
+    } finally {
+      await users.update(userIds[1], {
+        objectType: 'STUDENT',
+        studentRole,
+        studentNumber,
+        grade,
+        classNum,
+      });
     }
   });
 

@@ -17,7 +17,7 @@ import { FormSubmission } from '../responses/form-submission.entity.js';
 import { rosterWhere } from '../roster/roster-match.js';
 import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
-import { requireEnrolled } from '../users/require-role.js';
+import { requireFormCreator } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
 import { FormAccess } from './form-access.service.js';
 import { findForm } from './form-edit.js';
@@ -49,7 +49,7 @@ export class FormsService {
     user: User,
     { title, description, kind }: Omit<CreateForm, 'templateId'>,
   ) {
-    requireEnrolled(user);
+    requireFormCreator(user);
     return this.dataSource.transaction(async (tx) => {
       const form = await tx.save(
         Form,
