@@ -18,7 +18,6 @@ export function setupApp(app: INestApplication): void {
   // 함수로 감싼다: 이름이 jsonParser인 미들웨어가 있으면 Nest가 다른 경로의 기본 파서를 등록하지 않는다
   app.use(
     [
-      '/api/v1/forms/:formId/respond/draft',
       '/api/v1/forms/:formId/responses',
       '/api/v1/forms/:formId/preview/responses',
     ],

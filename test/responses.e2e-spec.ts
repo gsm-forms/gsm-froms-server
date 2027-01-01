@@ -10,7 +10,6 @@ import { Session } from './../src/auth/session.entity.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { FormResponse } from './../src/responses/form-response.entity.js';
-import { ResponsesService } from './../src/responses/responses.service.js';
 import { RosterStudent } from './../src/roster/roster-student.entity.js';
 import { RosterSync } from './../src/roster/roster-sync.entity.js';
 import { PublishingService } from './../src/publishing/publishing.service.js';
@@ -141,10 +140,6 @@ describe('Responses (e2e)', () => {
     }));
     const missing = '/forms/4294967295';
     for (const req of [
-      call('put', `${missing}/respond/draft`).send({
-        answers,
-        baseDraftVersion: 0,
-      }),
       call('post', `${missing}/responses`)
         .set('Idempotency-Key', randomUUID())
         .send({ version: 1, answers }),
@@ -159,7 +154,7 @@ describe('Responses (e2e)', () => {
     }
     const big = { title: 'x'.repeat(7 * 1024 * 1024) };
     for (const req of [
-      call('put', `${missing}/respond/draft`).send(big),
+      call('put', `${missing}/responses/me`).send(big),
       // 다른 경로는 기본 한도 그대로
       call('post', '/forms').send({ title: 'x'.repeat(200 * 1024) }),
     ]) {
@@ -409,58 +404,6 @@ describe('Responses (e2e)', () => {
       data: [],
       meta: { totalCount: 0 },
     });
-  });
-
-  it('임시 저장은 버전이 맞아야 하고, 제출하면 사라진다', async () => {
-    const { formId, body } = await publish();
-    const path = `/forms/${formId}/respond/draft`;
-    const save = (baseDraftVersion: number) =>
-      call('put', path).send({ answers: body.answers, baseDraftVersion });
-    await call('get', path).expect(404);
-    // 동시에 처음 저장하면 하나만 성공한다
-    const [a, b] = await Promise.all([save(0), save(0)]);
-    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
-    const first: number = (a.status === 200 ? a : b).body.data.draftVersion;
-    await save(first).expect(200);
-    const stale = await save(first).expect(409);
-    expect(stale.body.error.code).toBe('DRAFT_CONFLICT');
-    const found = await call('get', path).expect(200);
-    expect(found.body.data).toMatchObject({
-      answers: body.answers,
-      draftVersion: first + 1,
-    });
-
-    // 14일이 지난 것은 없는 것으로 보고 새로 저장할 수 있다
-    await db.query('UPDATE form_drafts SET savedAt = ? WHERE formId = ?', [
-      new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
-      formId,
-    ]);
-    await call('get', path).expect(404);
-    await save(first + 1).expect(409);
-    // 새로 만든 임시 저장을 오래된 탭의 버전으로 덮어쓸 수 없다
-    await save(0).expect(200);
-    await save(first).expect(409);
-    await save(first + 1).expect(409);
-
-    // 정리 작업은 만료된 것만 지운다
-    const other = await publish();
-    await call('put', `/forms/${other.formId}/respond/draft`)
-      .send({ answers: other.body.answers, baseDraftVersion: 0 })
-      .expect(200);
-    await db.query('UPDATE form_drafts SET savedAt = ? WHERE formId = ?', [
-      new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
-      other.formId,
-    ]);
-    await app.get(ResponsesService).deleteExpiredDrafts();
-    const left = await db.query(
-      'SELECT formId FROM form_drafts WHERE formId IN (?, ?)',
-      [formId, other.formId],
-    );
-    expect(left).toEqual([{ formId }]);
-
-    await submit(formId, randomUUID(), body).expect(201);
-    await call('get', path).expect(404);
-    await save(0).expect(409);
   });
 
   it('내 제출을 조회·수정·취소한다', async () => {
