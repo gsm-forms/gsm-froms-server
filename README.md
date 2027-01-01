@@ -58,9 +58,19 @@ c up -d --wait app
 
 `uploads/` 대신 `uploads.tar.gz`가 있는 예전 백업은 `tar -C $B/uploads -cf - .` 자리에 `zcat $B/uploads.tar.gz`를 씁니다.
 
-### 저장 공간 알림
+### 서버 알림
 
-서버의 cron이 매일 09:00(한국 시간)에 [monitor.sh](.github/scripts/monitor.sh)를 실행해, 디스크 사용률이나 업로드 총량(8GiB 기준)이 70%를 넘으면 Discord로 알립니다. 웹훅 주소는 레포에 두지 않고 서버의 `.env.production`에 `ALERT_WEBHOOK_URL`로 넣습니다.
+서버의 cron이 매일 09:00(한국 시간)에 [monitor.sh](.github/scripts/monitor.sh)를 실행해, 아래 경우 Discord로 알립니다. 웹훅 주소는 레포에 두지 않고 서버의 `.env.production`에 `ALERT_WEBHOOK_URL`로 넣습니다.
+
+- 디스크 사용률이나 업로드 총량(8GiB 기준)이 70%를 넘음
+- 마지막 명단 동기화가 실패했거나 48시간 넘게 성공이 없음
+- DataGSM OpenAPI 키 만료가 7일 이내이거나 만료일이 적혀 있지 않음
+
+DataGSM OpenAPI 키는 30일마다 만료됩니다. DataGSM의 APIKEY 메뉴에서 갱신하면 옛 키는 바로 무효가 되므로, 바로 `.env.production`의 `DATAGSM_OPENAPI_KEY`와 `DATAGSM_OPENAPI_KEY_EXPIRES_AT`을 바꾸고 앱을 다시 만듭니다(`docker restart`로는 반영되지 않습니다).
+
+```bash
+IMAGE_TAG=$(docker inspect gsm-forms-app-1 --format '{{.Config.Image}}' | sed 's/.*://') docker compose --env-file .env.production -f docker-compose.prod.yml up -d app
+```
 
 ```bash
 # 처음 한 번만
