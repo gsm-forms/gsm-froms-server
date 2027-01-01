@@ -58,6 +58,15 @@ c up -d --wait app
 
 `uploads/` 대신 `uploads.tar.gz`가 있는 예전 백업은 `tar -C $B/uploads -cf - .` 자리에 `zcat $B/uploads.tar.gz`를 씁니다.
 
+### 저장 공간 알림
+
+서버의 cron이 매일 09:00(한국 시간)에 [monitor.sh](.github/scripts/monitor.sh)를 실행해, 디스크 사용률이나 업로드 총량(8GiB 기준)이 70%를 넘으면 Discord로 알립니다. 웹훅 주소는 레포에 두지 않고 서버의 `.env.production`에 `ALERT_WEBHOOK_URL`로 넣습니다.
+
+```bash
+# 처음 한 번만
+(crontab -l 2>/dev/null; echo '0 0 * * * bash $HOME/gsm-forms/monitor.sh >> $HOME/monitor.log 2>&1') | crontab -
+```
+
 ## 구조
 
 모놀리식 — Nest 앱 하나·배포 하나·DB 하나. 기능마다 `src/<feature>/` 모듈로 나눕니다. 자세한 규칙은 [AGENTS.md](AGENTS.md#아키텍처-모놀리식).
