@@ -15,6 +15,7 @@ import {
   LessThanOrEqual,
   Not,
 } from 'typeorm';
+import { StoredFile } from '../files/file.entity.js';
 import { FormAccess } from '../forms/form-access.service.js';
 import { findForm } from '../forms/form-edit.js';
 import type { Form } from '../forms/form.entity.js';
@@ -75,7 +76,13 @@ export class ExportsService {
         });
       }
       // shortcut: 만료 전까지 요청마다 표 전체를 DB에 둔다. 요청이 잦아 용량이 문제되면 파일 저장소로 옮긴다
-      job.snapshot = toTable(versions, rows, job.named, job.columns);
+      const files = job.named
+        ? await tx.find(StoredFile, {
+            select: { id: true, name: true },
+            where: { formId },
+          })
+        : [];
+      job.snapshot = toTable(versions, rows, job.named, job.columns, files);
       await tx.insert(ResultExport, job);
       this.logger.log(
         `내보내기 요청 export=${job.id} form=${formId} user=${user.id}`,

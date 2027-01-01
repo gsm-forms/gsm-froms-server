@@ -189,6 +189,16 @@ describe('Files (e2e)', () => {
 
     const file = await call('get', `/files/${fileId}`).expect(200);
     expect(file.headers['content-disposition']).toMatch(/^attachment/);
+    const { exportId } = (
+      await call('post', `/forms/${formId}/exports`)
+        .send({ format: 'CSV' })
+        .expect(202)
+    ).body.data;
+    const csv = await call(
+      'get',
+      `/forms/${formId}/exports/${exportId}/file`,
+    ).expect(200);
+    expect(csv.text).toContain('"과제.pdf"');
     await upload('late.pdf').expect(409);
     await call('delete', `/files/${fileId}`, sids[1]).expect(404);
 

@@ -113,6 +113,39 @@ describe('toTable 여러 버전', () => {
   });
 });
 
+describe('toTable 파일 답', () => {
+  const answered = {
+    ...response,
+    answers: [{ questionId: 4, value: ['f1', 'f2'] }],
+  };
+  const table = (named: boolean) =>
+    toTable(
+      [
+        {
+          version: 1,
+          content: {
+            questions: [question(4, 'FILE')],
+          } as unknown as VersionContent,
+        },
+      ],
+      [answered],
+      named,
+      null,
+      [
+        { id: 'f1', name: '1101 과제.pdf' },
+        { id: 'f2', name: '사진.png' },
+      ],
+    )[1].at(-1);
+
+  it('실명 폼은 파일 이름을 쓴다', () => {
+    expect(table(true)).toBe('1101 과제.pdf, 사진.png');
+  });
+
+  it('익명 폼은 이름 없이 내려받기 주소를 쓴다', () => {
+    expect(table(false)).toBe('/api/v1/files/f1, /api/v1/files/f2');
+  });
+});
+
 describe('toCsv', () => {
   it('전각 기호와 줄바꿈으로 시작해도 막는다', () => {
     const csv = toCsv([['＝1', '＋1', '－1', '＠a', '\n=1', 'a=1']]).toString();
