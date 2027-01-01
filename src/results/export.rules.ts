@@ -1,4 +1,5 @@
 import writeXlsxFile from 'write-excel-file/node';
+import { fileUrl } from '../files/file-url.js';
 import { KST } from '../config/kst.js';
 import type { VersionContent } from '../publishing/form-version.entity.js';
 import type { Answer } from '../responses/form-response.entity.js';
@@ -12,8 +13,13 @@ type ExportRow = {
   respondent?: { name: string | null; studentNumber: number | null } | null;
 };
 
-function cellText(q: Question, value: Answer['value']): Cell {
+function cellText(
+  q: Question,
+  value: Answer['value'],
+  fileText: (id: string) => string,
+): Cell {
   if (typeof value === 'number') return value;
+  if (q.type === 'FILE') return (value as string[]).map(fileText).join(', ');
   const label = new Map(q.options.map((o) => [o.id, o.label]));
   const text = (v: string) => label.get(v) ?? v;
   if (typeof value === 'string') return text(value);
@@ -32,7 +38,12 @@ export function toTable(
   responses: ExportRow[],
   named: boolean,
   columns: number[] | null,
+  files: { id: string; name: string }[] = [],
 ): Cell[][] {
+  const fileNames = new Map(files.map((f) => [f.id, f.name]));
+  // 익명 폼은 원래 이름을 가리는 대신, 어느 파일인지 찾을 수 있게 내려받기 주소를 쓴다
+  const fileText = (id: string) =>
+    named ? (fileNames.get(id) ?? id) : fileUrl(id);
   const titles = new Map<number, string>();
   for (const v of [...versions].sort((a, b) => b.version - a.version)) {
     for (const q of v.content.questions) {
@@ -67,7 +78,7 @@ export function toTable(
           const value = given.get(id);
           return value === undefined
             ? ''
-            : cellText(questions.get(r.version)!.get(id)!, value);
+            : cellText(questions.get(r.version)!.get(id)!, value, fileText);
         }),
       ];
     }),
