@@ -54,8 +54,6 @@ export const SUMMARIES: Record<string, string> = {
   'GET /api/v1/students': '학생 검색',
 
   'GET /api/v1/forms/{formId}/respond': '응답할 폼 조회',
-  'GET /api/v1/forms/{formId}/respond/draft': '임시 저장 조회',
-  'PUT /api/v1/forms/{formId}/respond/draft': '임시 저장',
   'POST /api/v1/forms/{formId}/respond/files': '응답 첨부파일 업로드',
   'POST /api/v1/forms/{formId}/responses': '응답 제출',
   'GET /api/v1/forms/{formId}/responses/me': '내 응답 조회',

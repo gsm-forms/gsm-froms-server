@@ -18,7 +18,6 @@ import { RosterSync } from '../roster/roster-sync.entity.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { CanceledResponse } from '../responses/canceled-response.entity.js';
-import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { FormInvitation } from '../collaborators/form-invitation.entity.js';
@@ -67,7 +66,6 @@ export const typeOrmOptions = (env: DbEnv) =>
       FormAudience,
       FormResponse,
       FormSubmission,
-      FormDraft,
       CanceledResponse,
       DiscordLink,
       ApplicationReview,

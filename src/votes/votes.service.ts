@@ -6,7 +6,6 @@ import { FormMember } from '../forms/form-member.entity.js';
 import { Form } from '../forms/form.entity.js';
 import { voteQuestion } from '../publishing/publishing.rules.js';
 import { isTargeted } from '../publishing/targeted.js';
-import { FormDraft } from '../responses/form-draft.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
 import { checkAnswers } from '../responses/responses.rules.js';
@@ -66,7 +65,6 @@ export class VotesService {
           requestHash: randomBytes(32).toString('hex'),
           submittedAt: new Date(),
         });
-        await tx.delete(FormDraft, mine);
       })
       .catch((error: unknown) => {
         throw isDuplicateEntry(error) ? limitExceeded() : error;

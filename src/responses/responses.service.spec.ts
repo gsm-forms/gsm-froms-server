@@ -1,8 +1,6 @@
-import type { ConfigService } from '@nestjs/config';
 import type { DataSource } from 'typeorm';
 import { ApplicationReview } from '../applications/application-review.entity.js';
 import { assertSeats } from '../capacity/seats.js';
-import type { Env } from '../config/env.schema.js';
 import type { Form } from '../forms/form.entity.js';
 import { openForm } from '../publishing/open-form.js';
 import { isTargeted } from '../publishing/targeted.js';
@@ -77,14 +75,11 @@ function setup(form: Partial<Form> = {}) {
     createQueryBuilder: () => query,
   };
   const findOneBy = vi.fn().mockResolvedValue(null);
-  const service = new ResponsesService(
-    {
-      transaction: async (fn: (t: unknown) => unknown) => fn(tx),
-      getRepository: () => ({ findOneBy }),
-      manager: {},
-    } as unknown as DataSource,
-    {} as ConfigService<Env, true>,
-  );
+  const service = new ResponsesService({
+    transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    getRepository: () => ({ findOneBy }),
+    manager: {},
+  } as unknown as DataSource);
   return { service, tx, findOneBy, getOne, mine };
 }
 

@@ -19,8 +19,6 @@ import {
   editSchema,
   type MyResponses,
   myResponsesSchema,
-  type SaveDraft,
-  saveDraftSchema,
   type Submit,
   submitSchema,
 } from './responses.schema.js';
@@ -36,23 +34,6 @@ export class ResponsesController {
     @Param('formId', { schema: formIdSchema }) formId: number,
   ) {
     return this.responses.respondForm(user, formId);
-  }
-
-  @Get('respond/draft')
-  draft(
-    @CurrentUser() user: User,
-    @Param('formId', { schema: formIdSchema }) formId: number,
-  ) {
-    return this.responses.draft(user, formId);
-  }
-
-  @Put('respond/draft')
-  saveDraft(
-    @CurrentUser() user: User,
-    @Param('formId', { schema: formIdSchema }) formId: number,
-    @Body({ schema: saveDraftSchema }) body: SaveDraft,
-  ) {
-    return this.responses.saveDraft(user, formId, body);
   }
 
   // 결과 조회의 responses/:responseId보다 먼저 잡혀야 한다 (AppModule의 import 순서)
