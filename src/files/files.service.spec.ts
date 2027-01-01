@@ -1,6 +1,10 @@
 import { HttpException } from '@nestjs/common';
 import { serveFile, type StorageDisk } from '@nestjs/storage';
 import type { Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DataSource } from 'typeorm';
 import type { FormAccess } from '../forms/form-access.service.js';
 import { openForm } from '../publishing/open-form.js';
@@ -19,7 +23,7 @@ vi.mock('@nestjs/storage', async (original) => ({
 vi.mock('../publishing/open-form.js', () => ({ openForm: vi.fn() }));
 
 const user = { id: 1 } as User;
-const upload = { originalname: 'a.pdf', size: 10, buffer: Buffer.alloc(10) };
+const upload = { originalname: 'a.pdf', size: 10, path: 'unused' };
 
 function setup(stored?: object) {
   vi.mocked(openForm)
@@ -80,13 +84,16 @@ describe('FilesService', () => {
       } as unknown as FormAccess,
     );
     const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const path = join(tmpdir(), `files-spec-${randomUUID()}.png`);
+    writeFileSync(path, png);
     await expect(
       service.uploadCover({ id: 1 } as User, 7, {
         originalname: 'a.png',
         size: png.length,
-        buffer: png,
+        path,
       }),
     ).rejects.toThrow('회수됨');
+    rmSync(path);
     expect(tx.insert).not.toHaveBeenCalled();
     expect(disk.put).not.toHaveBeenCalled();
   });

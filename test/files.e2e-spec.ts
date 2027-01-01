@@ -2,6 +2,11 @@ import { INestApplication } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource, In } from 'typeorm';
@@ -9,7 +14,8 @@ import { AppModule } from './../src/app.module.js';
 import { csrfToken } from './../src/auth/csrf.js';
 import { Session } from './../src/auth/session.entity.js';
 import { StoredFile } from './../src/files/file.entity.js';
-import { FilesService } from './../src/files/files.service.js';
+import { MAX_USER_UPLOADS } from './../src/files/files.rules.js';
+import { FilesService, UPLOAD_TMP_DIR } from './../src/files/files.service.js';
 import { FormMember } from './../src/forms/form-member.entity.js';
 import { Form } from './../src/forms/form.entity.js';
 import { setupApp } from './../src/setup-app.js';
@@ -56,6 +62,9 @@ describe('Files (e2e)', () => {
       });
     }
   });
+
+  // 거절·실패한 업로드도 임시 파일을 남기지 않는다
+  afterEach(() => expect(readdirSync(UPLOAD_TMP_DIR)).toEqual([]));
 
   afterAll(async () => {
     if (formIds.length) await db.getRepository(Form).delete(formIds);
@@ -312,6 +321,79 @@ describe('Files (e2e)', () => {
       name: 'file.pdf',
       uploaderId: null,
     });
+  });
+
+  it('한 사람이 동시에 너무 많이 올리면 429, 끝나면 다시 올릴 수 있다', async () => {
+    const { upload } = await publishFileForm();
+    const disk = app.get(StorageDisk);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const put = disk.put.bind(disk);
+    const spy = vi.spyOn(disk, 'put').mockImplementation(async (...args) => {
+      await gate;
+      return put(...args);
+    });
+    const held = Array.from({ length: MAX_USER_UPLOADS }, () =>
+      upload('a.pdf').then((res) => res.status),
+    );
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(MAX_USER_UPLOADS));
+    const over = await upload('a.pdf').expect(429);
+    expect(over.headers['retry-after']).toBe('5');
+    release();
+    expect(await Promise.all(held)).toEqual(held.map(() => 201));
+    spy.mockRestore();
+    await upload('a.pdf').expect(201);
+    // 남기면 뒤 테스트의 정리 대상에 섞인다
+    await app.get(FilesService).sweep(new Date(Date.now() + 2 * 86_400_000));
+  });
+
+  it('거절되거나 끊긴 업로드도 자리를 돌려준다', async () => {
+    const { formId, upload } = await publishFileForm();
+    for (let i = 0; i <= MAX_USER_UPLOADS; i++) {
+      await upload('virus.exe').expect(400);
+    }
+
+    // 본문을 보내다 끊는다. 두 번째에도 모두 받아지면 자리가 전부 돌아온 것이다
+    const server = app.getHttpServer() as http.Server;
+    if (!server.listening) await once(server.listen(0), 'listening');
+    const { port } = server.address() as AddressInfo;
+    for (let round = 0; round < 2; round++) {
+      const partial = Array.from({ length: MAX_USER_UPLOADS }, () => {
+        const req = http.request({
+          port,
+          method: 'POST',
+          path: `/api/v1/forms/${formId}/respond/files`,
+          headers: {
+            Cookie: `__Host-sid=${sids[1]}`,
+            'X-CSRF-Token': csrfToken(sids[1]),
+            'Content-Type': 'multipart/form-data; boundary=x',
+            'Content-Length': 1000,
+          },
+        });
+        req.on('error', () => {});
+        req.write(
+          '--x\r\nContent-Disposition: form-data; name="file"; filename="a.pdf"\r\n\r\na',
+        );
+        return req;
+      });
+      await vi.waitFor(() =>
+        expect(readdirSync(UPLOAD_TMP_DIR)).toHaveLength(MAX_USER_UPLOADS),
+      );
+      partial.forEach((req) => req.destroy());
+      await vi.waitFor(() => expect(readdirSync(UPLOAD_TMP_DIR)).toEqual([]));
+    }
+  });
+
+  it('서버가 죽으며 남긴 오래된 임시 파일만 정리한다', async () => {
+    const old = join(UPLOAD_TMP_DIR, 'old');
+    const fresh = join(UPLOAD_TMP_DIR, 'fresh');
+    writeFileSync(old, 'x');
+    writeFileSync(fresh, 'x');
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(old, twoHoursAgo, twoHoursAgo);
+    await app.get(FilesService).sweep();
+    expect(readdirSync(UPLOAD_TMP_DIR)).toEqual(['fresh']);
+    rmSync(fresh);
   });
 
   it('저장소가 실패하면 행을 남기지 않고, 못 지운 파일은 다음에 다시 지운다', async () => {
