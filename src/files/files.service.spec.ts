@@ -5,7 +5,11 @@ import type { DataSource } from 'typeorm';
 import type { FormAccess } from '../forms/form-access.service.js';
 import { openForm } from '../publishing/open-form.js';
 import type { User } from '../users/user.entity.js';
-import { MAX_FORM_BYTES, MIN_UPLOADER_BYTES } from './files.rules.js';
+import {
+  MAX_FORM_BYTES,
+  MAX_TOTAL_BYTES,
+  MIN_UPLOADER_BYTES,
+} from './files.rules.js';
 import { FilesService } from './files.service.js';
 
 vi.mock('@nestjs/storage', async (original) => ({
@@ -88,11 +92,15 @@ describe('FilesService', () => {
   });
 
   it.each([
-    ['폼 합계', MAX_FORM_BYTES, 0],
-    ['한 사람 합계', 0, MIN_UPLOADER_BYTES],
-  ])('%s 용량을 넘으면 413', async (_, form, mine) => {
+    ['폼 합계', MAX_FORM_BYTES, 0, 0],
+    ['전체 합계', 0, MAX_TOTAL_BYTES, 0],
+    ['한 사람 합계', 0, 0, MIN_UPLOADER_BYTES],
+  ])('%s 용량을 넘으면 413', async (_, form, total, mine) => {
     const { service, tx, disk } = setup();
-    tx.sum.mockResolvedValueOnce(form).mockResolvedValueOnce(mine);
+    tx.sum
+      .mockResolvedValueOnce(form)
+      .mockResolvedValueOnce(total)
+      .mockResolvedValueOnce(mine);
     await expect(
       service.uploadResponseFile(user, 7, 3, upload),
     ).rejects.toMatchObject({ status: 413 });

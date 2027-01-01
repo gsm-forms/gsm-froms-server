@@ -2,7 +2,9 @@ import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 
 const MiB = 1024 * 1024;
 export const MAX_FILE_BYTES = 20 * MiB;
-export const MAX_FORM_BYTES = 200 * MiB;
+export const MAX_FORM_BYTES = 2 * 1024 * MiB;
+// 서버 디스크(여유 32GB)에 업로드가 백업까지 3벌 생겨도 DB가 멈추지 않게 하는 값
+export const MAX_TOTAL_BYTES = 8 * 1024 * MiB;
 // 한 사람이 폼 용량을 혼자 채우지 못하게 하는, 제출 전 응답 파일 합계의 하한과 상한
 export const MIN_UPLOADER_BYTES = 50 * MiB;
 export const MAX_UPLOADER_BYTES = 100 * MiB;

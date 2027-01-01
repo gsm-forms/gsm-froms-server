@@ -38,6 +38,7 @@ import {
   DEFAULT_MAX_FILES,
   imageType,
   MAX_FORM_BYTES,
+  MAX_TOTAL_BYTES,
   notAllowed,
   tooLarge,
   uploaderLimit,
@@ -230,6 +231,11 @@ export class FilesService {
     const used = await tx.sum(StoredFile, 'size', { formId: owner.formId! });
     if (Number(used) + file.size > MAX_FORM_BYTES) {
       throw tooLarge('이 폼에 올릴 수 있는 파일 용량을 넘었습니다');
+    }
+    // shortcut: 잠금이 폼 단위라 서로 다른 폼의 동시 업로드는 몇 개만큼 넘을 수 있다. 여유가 줄면 전역 잠금
+    const total = await tx.sum(StoredFile, 'size');
+    if (Number(total) + file.size > MAX_TOTAL_BYTES) {
+      throw tooLarge('서버 저장 공간이 부족해 파일을 올릴 수 없습니다');
     }
     if (owner.questionId !== null) {
       const mine = await tx.sum(StoredFile, 'size', {
