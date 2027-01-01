@@ -9,6 +9,11 @@ import { Interval } from '@nestjs/schedule';
 import { serveFile, StorageDisk } from '@nestjs/storage';
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { createReadStream, statSync } from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import {
   DataSource,
   type EntityManager,
@@ -45,7 +50,11 @@ import {
 } from './files.rules.js';
 import { lockForm } from '../forms/form-edit.js';
 
-export type Upload = { originalname: string; size: number; buffer: Buffer };
+export type Upload = { originalname: string; size: number; path: string };
+
+export const UPLOAD_TMP_DIR = join(tmpdir(), 'gsm-forms-uploads');
+// 업로드 하나는 길어야 몇 분이라(서버 요청 제한 5분), 이보다 오래된 임시 파일은 서버가 죽으며 남긴 것이다
+const KEEP_TMP_MS = 60 * 60 * 1000;
 
 // 제출하지 않은 응답 파일과 쓰지 않는 표지를 남겨 두는 시간
 const KEEP_UNUSED_MS = 24 * 60 * 60 * 1000;
@@ -64,7 +73,8 @@ export class FilesService {
 
   async uploadCover(user: User, formId: number, file: Upload | undefined) {
     await this.access.require(formId, user, 'OWNER', 'EDITOR');
-    const type = file && imageType(file.buffer);
+    const type =
+      file && imageType(await buffer(createReadStream(file.path, { end: 11 })));
     if (!file || !type) {
       throw notAllowed('표지는 JPEG·PNG·GIF·WebP 이미지만 올릴 수 있습니다');
     }
@@ -203,6 +213,14 @@ export class FilesService {
       where: [{ formId: IsNull() }, { responseId: IsNull(), createdAt }],
     });
     for (const { id } of stale) await this.tryRemove(id);
+    for (const name of await readdir(UPLOAD_TMP_DIR)) {
+      const path = join(UPLOAD_TMP_DIR, name);
+      // 그사이 요청이 끝나 지워졌을 수 있다
+      const stats = statSync(path, { throwIfNoEntry: false });
+      if (stats && now.getTime() - stats.mtimeMs > KEEP_TMP_MS) {
+        await rm(path, { force: true });
+      }
+    }
   }
 
   private async coverInUse(tx: EntityManager, { id, formId }: StoredFile) {
@@ -265,11 +283,17 @@ export class FilesService {
   }
 
   private async write(id: string, file: Upload, contentType: string) {
+    const body = createReadStream(file.path);
+    // put이 읽기 전에 열기가 실패하면 받는 곳이 없어 서버가 죽는다. 에러는 put이 읽을 때 다시 던져진다
+    body.on('error', () => {});
     try {
-      await this.disk.put(storageKey(id), file.buffer, { contentType });
+      await this.disk.put(storageKey(id), body, { contentType });
     } catch (error) {
       await this.tryRemove(id);
       throw error;
+    } finally {
+      // put이 읽기 전에 실패하면 열린 채로 남는다
+      body.destroy();
     }
   }
 

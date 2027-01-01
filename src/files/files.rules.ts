@@ -8,6 +8,9 @@ export const MAX_TOTAL_BYTES = 8 * 1024 * MiB;
 // 한 사람이 폼 용량을 혼자 채우지 못하게 하는, 제출 전 응답 파일 합계의 하한과 상한
 export const MIN_UPLOADER_BYTES = 50 * MiB;
 export const MAX_UPLOADER_BYTES = 100 * MiB;
+// 동시에 받는 업로드 수. 임시 디스크를 MAX_CONCURRENT_UPLOADS × MAX_FILE_BYTES(1GB)로 묶고, 한 사람이 자리를 다 차지하지 못하게 한다
+export const MAX_CONCURRENT_UPLOADS = 50;
+export const MAX_USER_UPLOADS = 5;
 // 질문에 maxFiles가 없을 때
 export const DEFAULT_MAX_FILES = 1;
 
