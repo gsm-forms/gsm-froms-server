@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -43,6 +44,7 @@ import { lockForSubmission } from './submission-lock.js';
 import type { Edit, MyResponses, Submit } from './responses.schema.js';
 import { publishedTitles } from '../publishing/published-titles.js';
 import { openForm } from '../publishing/open-form.js';
+import { isTargeted } from '../publishing/targeted.js';
 import { isDuplicateEntry } from '../config/db.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -290,6 +292,13 @@ export class ResponsesService {
       if (isClosed(status)) throw formClosed();
       const mine = await this.findMine(tx, user, formId);
       if (!mine) throw await this.whyNoResponse(tx, user, formId);
+      // 지운 응답은 다시 낼 수 없으므로 응답 자격을 잃으면 취소도 막는다
+      if (!(await isTargeted(tx, user, formId))) {
+        throw new ForbiddenException({
+          code: 'NOT_ELIGIBLE',
+          message: '이 폼의 응답 대상이 아닙니다',
+        });
+      }
       // 검토와 같은 응답 행을 잠근 뒤에 읽어, 그 사이의 검토 결과도 남긴다
       await tx.findOne(FormResponse, {
         select: { id: true },

@@ -298,6 +298,36 @@ describe('Responses (e2e)', () => {
     });
   });
 
+  it('명단에서 빠진 학생은 전체 대상 폼에도 응답할 수 없다', async () => {
+    const { formId, body } = await publish({ visibility: 'LISTED' });
+    const students = db.getRepository(RosterStudent);
+    await students.update(studentIds[0], { active: false });
+    try {
+      for (const res of [
+        await call('get', `/forms/${formId}/respond`),
+        await submit(formId, randomUUID(), body),
+      ]) {
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('NOT_ELIGIBLE');
+      }
+      const listed = await call('get', '/forms/listed?size=100').expect(200);
+      expect(listed.body.data).toEqual([]);
+    } finally {
+      await students.update(studentIds[0], { active: true });
+    }
+    await submit(formId, randomUUID(), body).expect(201);
+
+    const mine = `/forms/${formId}/responses/me`;
+    await students.update(studentIds[0], { active: false });
+    try {
+      const res = await call('delete', mine).expect(403);
+      expect(res.body.error.code).toBe('NOT_ELIGIBLE');
+    } finally {
+      await students.update(studentIds[0], { active: true });
+    }
+    await call('delete', mine).expect(204);
+  });
+
   it('게시 예정·예정 마감·신고 정지는 안내가 다르다', async () => {
     const { formId } = await publish();
     const forms = db.getRepository(Form);
