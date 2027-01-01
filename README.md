@@ -44,13 +44,18 @@ main에 머지되면 테스트(`build`)와 함께 `ghcr.io/gsm-forms/gsm-froms-s
 (crontab -l 2>/dev/null; echo '0 19 * * * bash $HOME/gsm-forms/backup.sh >> $HOME/backup.log 2>&1') | crontab -
 ```
 
-복원하면 **지금 DB의 내용을 백업 시점으로 덮어씁니다.** 먼저 `bash backup.sh`로 지금 상태를 저장하고, 서버의 `~/gsm-forms`에서 실행합니다.
+복원하면 **지금 DB를 지우고 백업 시점의 내용으로 다시 만듭니다.** 먼저 `bash backup.sh`로 지금 상태를 저장하고, 서버의 `~/gsm-forms`에서 실행합니다. DB를 지우지 않고 덮어쓰면 백업 뒤에 생긴 테이블이 남아, 앱이 마이그레이션을 다시 적용하다 실패할 수 있습니다.
+
+새 서버라면 `.env.production`, `docker-compose.prod.yml`, 백업 폴더를 먼저 옮기고 `bash backup.sh`는 건너뜁니다. 앱 컨테이너가 없으므로 `IMAGE_TAG`에는 배포할 커밋 SHA를 직접 넣습니다.
 
 ```bash
 B=~/backups/<UTC 시각>
 export IMAGE_TAG=$(docker inspect gsm-forms-app-1 --format '{{.Config.Image}}' | sed 's/.*://')
 c() { docker compose --env-file .env.production -f docker-compose.prod.yml "$@"; }
 c stop app
+c up -d --wait mysql
+# 백업 파일이 깨졌으면 DB를 지우지 않는다
+gzip -t $B/db.sql.gz && c exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$MYSQL_USER" -e "DROP DATABASE $MYSQL_DATABASE; CREATE DATABASE $MYSQL_DATABASE"'
 zcat $B/db.sql.gz | c exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE"'
 tar -C $B/uploads -cf - . | c run --rm --no-deps -T app tar -C /app/uploads -xf -
 c up -d --wait app
