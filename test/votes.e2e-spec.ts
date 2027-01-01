@@ -171,9 +171,6 @@ describe('Votes (e2e)', () => {
       .send({ version: 1, answers: [] })
       .expect(409);
     expect(submit.body.error.code).toBe('VOTE_FORM');
-    await call('put', `/forms/${formId}/respond/draft`, 1)
-      .send({ answers: [], baseDraftVersion: 0 })
-      .expect(409);
     // 게시한 뒤에는 모드를 끌 수 없다
     const off = await settings({ voteMode: false });
     expect(off.status).toBe(409);

@@ -3,17 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Interval } from '@nestjs/schedule';
-import { createHash, randomInt } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  DataSource,
-  type EntityManager,
-  In,
-  LessThanOrEqual,
-  MoreThan,
-} from 'typeorm';
+import { DataSource, type EntityManager, In } from 'typeorm';
 import {
   assertSeats,
   loadSeats,
@@ -21,8 +13,6 @@ import {
   seatOf,
 } from '../capacity/seats.js';
 import { ApplicationReview } from '../applications/application-review.entity.js';
-import { decrypt, encrypt } from '../auth/token-cipher.js';
-import type { Env } from '../config/env.schema.js';
 import { attachFiles } from '../files/attach-files.js';
 import { formNotFound } from '../forms/form-access.service.js';
 import { Form } from '../forms/form.entity.js';
@@ -40,7 +30,6 @@ import {
 import { Page } from '../http/page.js';
 import type { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
-import { FormDraft } from './form-draft.entity.js';
 import { type Answer, FormResponse } from './form-response.entity.js';
 import { FormSubmission } from './form-submission.entity.js';
 import {
@@ -51,12 +40,7 @@ import {
   pushHistory,
 } from './responses.rules.js';
 import { lockForSubmission } from './submission-lock.js';
-import type {
-  Edit,
-  MyResponses,
-  SaveDraft,
-  Submit,
-} from './responses.schema.js';
+import type { Edit, MyResponses, Submit } from './responses.schema.js';
 import { publishedTitles } from '../publishing/published-titles.js';
 import { openForm } from '../publishing/open-form.js';
 import { isDuplicateEntry } from '../config/db.js';
@@ -72,15 +56,6 @@ const assertNotVote = (form: Form) => {
     });
   }
 };
-
-const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
-const draftCutoff = () => new Date(Date.now() - DRAFT_TTL);
-
-const draftConflict = () =>
-  new ConflictException({
-    code: 'DRAFT_CONFLICT',
-    message: '다른 곳에서 먼저 저장했습니다. 새로 불러온 뒤 다시 저장해 주세요',
-  });
 
 const responseNotFound = () => new NotFoundException('제출한 응답이 없습니다');
 
@@ -105,10 +80,7 @@ const toMine = (
 
 @Injectable()
 export class ResponsesService {
-  constructor(
-    private readonly dataSource: DataSource,
-    private readonly config: ConfigService<Env, true>,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   respondForm(user: User, formId: number) {
     return this.dataSource.transaction(async (tx) => {
@@ -205,7 +177,6 @@ export class ResponsesService {
         });
         await tx.insert(FormResponse, response);
         await this.attachAnswerFiles(tx, content, user, response, answers);
-        await tx.delete(FormDraft, { formId, userId: user.id });
         return toReceipt(response);
       })
       .catch((error: unknown) => {
@@ -217,72 +188,6 @@ export class ResponsesService {
     const winner = await replay();
     if (winner) return winner;
     throw alreadySubmitted();
-  }
-
-  draft(user: User, formId: number) {
-    return this.dataSource.transaction(async (tx) => {
-      await openForm(tx, user, await tx.findOneBy(Form, { id: formId }));
-      const found = await tx.findOneBy(FormDraft, {
-        formId,
-        userId: user.id,
-        savedAt: MoreThan(draftCutoff()),
-      });
-      if (!found) throw new NotFoundException('임시 저장한 답이 없습니다');
-      const { answersEncrypted, savedAt, draftVersion } = found;
-      const answers = JSON.parse(
-        decrypt(answersEncrypted, this.key()),
-      ) as Submit['answers'];
-      return { answers, savedAt, draftVersion };
-    });
-  }
-
-  saveDraft(user: User, formId: number, dto: SaveDraft) {
-    return this.dataSource
-      .transaction(async (tx) => {
-        const form = await lockForSubmission(tx, user, formId);
-        await openForm(tx, user, form);
-        assertNotVote(form!);
-        const mine = { formId, userId: user.id };
-        if (await tx.existsBy(FormSubmission, mine)) throw alreadySubmitted();
-        const draftVersion = dto.baseDraftVersion
-          ? dto.baseDraftVersion + 1
-          : randomInt(1, 2 ** 31);
-        const next = {
-          answersEncrypted: encrypt(JSON.stringify(dto.answers), this.key()),
-          draftVersion,
-          savedAt: new Date(),
-        };
-        if (dto.baseDraftVersion === 0) {
-          // 만료된 것만 지운다. 살아 있는 임시 저장이 있으면 insert가 중복으로 실패한다
-          const old = await tx.findOneBy(FormDraft, mine);
-          if (old && old.savedAt <= draftCutoff()) {
-            await tx.delete(FormDraft, mine);
-          }
-          await tx.insert(FormDraft, { ...mine, ...next });
-        } else {
-          const { affected } = await tx.update(
-            FormDraft,
-            {
-              ...mine,
-              draftVersion: dto.baseDraftVersion,
-              savedAt: MoreThan(draftCutoff()),
-            },
-            next,
-          );
-          if (!affected) throw draftConflict();
-        }
-        return { draftVersion, savedAt: next.savedAt };
-      })
-      .catch((error: unknown) => {
-        throw isDuplicateEntry(error) ? draftConflict() : error;
-      });
-  }
-
-  @Interval(60 * 60 * 1000)
-  async deleteExpiredDrafts() {
-    await this.dataSource
-      .getRepository(FormDraft)
-      .delete({ savedAt: LessThanOrEqual(draftCutoff()) });
   }
 
   /** 익명 비연결 응답은 응답자가 남지 않아 목록에 없다 */
@@ -444,9 +349,5 @@ export class ResponsesService {
     return (await tx.existsBy(FormSubmission, { formId, userId: user.id }))
       ? editNotAllowed('익명 비연결 응답은 수정하거나 취소할 수 없습니다')
       : responseNotFound();
-  }
-
-  private key() {
-    return this.config.get('TOKEN_ENCRYPTION_KEY', { infer: true });
   }
 }

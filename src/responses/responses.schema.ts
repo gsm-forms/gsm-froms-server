@@ -26,13 +26,6 @@ export type Submit = z.infer<typeof submitSchema>;
 
 const { answers } = submitSchema.shape;
 
-export const saveDraftSchema = z.strictObject({
-  answers,
-  // 처음 저장은 0, 이후에는 마지막으로 받은 draftVersion
-  baseDraftVersion: z.number().int().min(0).max(4294967295),
-});
-export type SaveDraft = z.infer<typeof saveDraftSchema>;
-
 export const editSchema = z.strictObject({ answers });
 export type Edit = z.infer<typeof editSchema>;
 
