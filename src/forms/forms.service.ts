@@ -10,12 +10,10 @@ import { Page } from '../http/page.js';
 import { FormAudience } from '../publishing/form-audience.entity.js';
 import { FormVersion } from '../publishing/form-version.entity.js';
 import { PUBLISHED_SQL } from '../publishing/publishing.rules.js';
-import { TARGETED_SQL } from '../publishing/targeted.js';
+import { findRosterStudent, TARGETED_SQL } from '../publishing/targeted.js';
 import { FormReport } from '../reports/form-report.entity.js';
 import { FormResponse } from '../responses/form-response.entity.js';
 import { FormSubmission } from '../responses/form-submission.entity.js';
-import { rosterWhere } from '../roster/roster-match.js';
-import { RosterStudent } from '../roster/roster-student.entity.js';
 import { ineligibleReason } from '../users/profile.js';
 import { requireFormCreator } from '../users/require-role.js';
 import type { User } from '../users/user.entity.js';
@@ -68,9 +66,8 @@ export class FormsService {
   async listListed(user: User, { page, size }: ListListed) {
     const empty = new Page([], { page, size, totalCount: 0 });
     if (ineligibleReason(user)) return empty;
-    const student = await this.dataSource
-      .getRepository(RosterStudent)
-      .findOneBy(rosterWhere(user));
+    const student = await findRosterStudent(this.dataSource.manager, user);
+    if (student && !student.active) return empty;
     const qb = this.dataSource
       .getRepository(Form)
       .createQueryBuilder('f')

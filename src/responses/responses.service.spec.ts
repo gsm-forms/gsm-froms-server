@@ -5,6 +5,7 @@ import { assertSeats } from '../capacity/seats.js';
 import type { Env } from '../config/env.schema.js';
 import type { Form } from '../forms/form.entity.js';
 import { openForm } from '../publishing/open-form.js';
+import { isTargeted } from '../publishing/targeted.js';
 import type { User } from '../users/user.entity.js';
 import { CanceledResponse } from './canceled-response.entity.js';
 import { FormResponse } from './form-response.entity.js';
@@ -13,6 +14,7 @@ import { ResponsesService } from './responses.service.js';
 import { lockForSubmission } from './submission-lock.js';
 
 vi.mock('../publishing/open-form.js', () => ({ openForm: vi.fn() }));
+vi.mock('../publishing/targeted.js', () => ({ isTargeted: vi.fn() }));
 vi.mock('./submission-lock.js', () => ({ lockForSubmission: vi.fn() }));
 vi.mock('../capacity/seats.js', () => ({
   assertSeats: vi.fn(),
@@ -55,6 +57,7 @@ function setup(form: Partial<Form> = {}) {
   vi.mocked(openForm)
     .mockReset()
     .mockResolvedValue({ content, version: 2 } as never);
+  vi.mocked(isTargeted).mockReset().mockResolvedValue(true);
   vi.mocked(assertSeats).mockReset();
   const mine = {
     id: 'r',
@@ -186,6 +189,15 @@ describe('ResponsesService.cancel', () => {
     const { service, tx } = setup({ status: 'CLOSED' });
     await expect(service.cancel(user, 7)).rejects.toMatchObject({
       status: 410,
+    });
+    expect(tx.delete).not.toHaveBeenCalled();
+  });
+
+  it('응답 대상이 아니게 됐으면 지우지 않는다', async () => {
+    const { service, tx } = setup();
+    vi.mocked(isTargeted).mockResolvedValue(false);
+    await expect(service.cancel(user, 7)).rejects.toMatchObject({
+      response: { code: 'NOT_ELIGIBLE' },
     });
     expect(tx.delete).not.toHaveBeenCalled();
   });

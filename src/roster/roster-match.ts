@@ -6,11 +6,17 @@ import type { RosterStudent } from './roster-student.entity.js';
 export const ROSTER_JOIN =
   '(r.datagsmId = u.datagsmStudentId OR (u.datagsmStudentId IS NULL AND r.studentNumber = u.studentNumber AND r.name = u.name)) AND r.active = true';
 
-/** 계정의 명단 행을 찾는 조건. 응답 자격(ineligibleReason)을 통과한 계정에만 쓴다 */
-export const rosterWhere = (user: User) =>
+/** 명단에서 빠진 행까지 찾는 조건. 응답 자격(ineligibleReason)을 통과한 계정에만 쓴다 */
+export const rosterIdentity = (user: User) =>
   user.datagsmStudentId
-    ? { datagsmId: user.datagsmStudentId, active: true }
-    : { studentNumber: user.studentNumber!, name: user.name!, active: true };
+    ? { datagsmId: user.datagsmStudentId }
+    : { studentNumber: user.studentNumber!, name: user.name! };
+
+/** 계정의 재학 중인 명단 행을 찾는 조건 */
+export const rosterWhere = (user: User) => ({
+  ...rosterIdentity(user),
+  active: true,
+});
 
 export const isSameStudent = (student: RosterStudent, user: User) =>
   user.datagsmStudentId
