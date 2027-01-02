@@ -71,7 +71,7 @@ c up -d --wait app
 - 마지막 명단 동기화가 실패했거나 48시간 넘게 성공이 없음
 - DataGSM OpenAPI 키 만료가 7일 이내이거나 만료일이 적혀 있지 않음
 
-DataGSM OpenAPI 키는 30일마다 만료됩니다. DataGSM의 APIKEY 메뉴에서 갱신하면 옛 키는 바로 무효가 되므로, 바로 `.env.production`의 `DATAGSM_OPENAPI_KEY`와 `DATAGSM_OPENAPI_KEY_EXPIRES_AT`을 바꾸고 앱을 다시 만듭니다(`docker restart`로는 반영되지 않습니다).
+DataGSM OpenAPI 키의 유효 기간은 일반 계정 30일, 관리자 계정 365일이고, DataGSM 웹 콘솔에서 갱신합니다([문서](https://docs.datagsm.kr/api)). scope와 설명을 그대로 두면 키 값은 같으니 `.env.production`의 `DATAGSM_OPENAPI_KEY_EXPIRES_AT`만 바꾸면 됩니다. 바꾸거나 재발급하면 옛 키가 바로 무효가 되므로, `DATAGSM_OPENAPI_KEY`도 바꾸고 앱을 다시 만듭니다(`docker restart`로는 반영되지 않습니다).
 
 ```bash
 IMAGE_TAG=$(docker inspect gsm-forms-app-1 --format '{{.Config.Image}}' | sed 's/.*://') docker compose --env-file .env.production -f docker-compose.prod.yml up -d app
